@@ -1,11 +1,5 @@
 <script>
-	/**
-	 * Home page: Drive generation with origin/destination inputs
-	 * Implements FR-001 through FR-004, FR-010, FR-035, FR-037
-	 */
-
 	import { goto } from '$app/navigation';
-	import { writable } from 'svelte/store';
 
 	// Form state
 	let origin = '';
@@ -15,50 +9,21 @@
 	let isLoading = false;
 	let error = null;
 
-	// Drive Pack store (ephemeral session storage)
-	const drivePackStore = writable(null);
-
-	/**
-	 * FR-003: Validate form inputs
-	 */
-	function validateForm() {
-		if (!origin || !destination) {
-			error = {
-				message: 'Please enter both origin and destination'
-			};
-			return false;
-		}
-
-		// Clear any previous error
-		error = null;
-		return true;
-	}
-
-	/**
-	 * Handle form submission
-	 * FR-004: Show loading state
-	 * FR-010: Navigate to drive screen on success
-	 * FR-035, FR-037: Display errors with retry
-	 */
 	async function handleSubmit(event) {
 		event.preventDefault();
 
-		// FR-003: Validate inputs
-		if (!validateForm()) {
+		if (!origin || !destination) {
+			error = { message: 'Please enter both origin and destination' };
 			return;
 		}
 
-		// FR-004: Display loading state
 		isLoading = true;
 		error = null;
 
 		try {
-			// Call /api/drivepack to generate the drive
 			const response = await fetch('/api/drivepack', {
 				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
+				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					origin: origin.trim(),
 					destination: destination.trim()
@@ -68,19 +33,11 @@
 			const data = await response.json();
 
 			if (!response.ok) {
-				// FR-035: Display clear error messages
 				throw new Error(data.error?.message || 'Failed to generate drive');
 			}
 
-			// Store the Drive Pack (FR-011: ephemeral storage)
-			drivePackStore.set(data);
-
-			// FR-010: Navigate to drive screen
-			goto(`/drive/${data.id}`, {
-				state: { drivePack: data }
-			});
+			goto(`/drive/${data.id}`, { state: { drivePack: data } });
 		} catch (err) {
-			// FR-035, FR-037: Display error with retry option
 			isLoading = false;
 			error = {
 				message: err.message || 'Failed to generate drive',
@@ -89,9 +46,6 @@
 		}
 	}
 
-	/**
-	 * FR-037: Retry after error
-	 */
 	function retry() {
 		error = null;
 		handleSubmit(new Event('submit'));
@@ -99,113 +53,222 @@
 </script>
 
 <svelte:head>
-	<title>Roadtripping - Audio-Narrated Drives</title>
+	<title>Roadtripping - Turn Your Drive Into an Audio Journey</title>
 </svelte:head>
 
-<!-- FR-014: Mobile-first responsive layout -->
-<div class="min-h-screen bg-gradient-to-b from-blue-50 to-white">
-	<div class="container mx-auto px-4 py-8 max-w-md">
-		<!-- Header -->
-		<header class="text-center mb-8">
-			<h1 class="text-4xl font-bold text-gray-900 mb-2">
-				Roadtripping
-			</h1>
-			<p class="text-gray-600">
-				Turn your drive into an audio-narrated journey
-			</p>
-		</header>
-
-		<!-- Main Form -->
-		<main>
-			<form on:submit={handleSubmit} class="bg-white rounded-lg shadow-lg p-6 space-y-6">
-				<!-- FR-001: Origin input -->
-				<div>
-					<label for="origin" class="block text-sm font-medium text-gray-700 mb-2">
-						Starting Point
-					</label>
-					<input
-						type="text"
-						id="origin"
-						bind:value={origin}
-						disabled={isLoading}
-						placeholder="Enter your origin (e.g., Bothell, WA)"
-						class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 disabled:cursor-not-allowed"
-						required
-					/>
+<div class="min-h-screen flex flex-col">
+	<!-- Navigation Header -->
+	<nav class="bg-white border-b border-gray-200">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+			<div class="flex justify-between items-center h-16">
+				<div class="flex items-center space-x-3">
+					<svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+					</svg>
+					<span class="text-2xl font-bold text-gray-900">Roadtripping</span>
 				</div>
-
-				<!-- FR-002: Destination input -->
-				<div>
-					<label for="destination" class="block text-sm font-medium text-gray-700 mb-2">
-						Destination
-					</label>
-					<input
-						type="text"
-						id="destination"
-						bind:value={destination}
-						disabled={isLoading}
-						placeholder="Enter your destination (e.g., Lake Forest Park, WA)"
-						class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent disabled:bg-gray-100 disabled:cursor-not-allowed"
-						required
-					/>
+				<div class="hidden md:flex items-center space-x-4 text-sm text-gray-600">
+					<span class="flex items-center space-x-2">
+						<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+							<path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+						</svg>
+						<span>Audio Narration</span>
+					</span>
+					<span class="flex items-center space-x-2">
+						<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+							<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+						</svg>
+						<span>Live Tracking</span>
+					</span>
 				</div>
+			</div>
+		</div>
+	</nav>
 
-				<!-- FR-035: Error display with retry -->
-				{#if error}
-					<div class="bg-red-50 border border-red-200 rounded-lg p-4" role="alert">
-						<div class="flex items-start">
-							<svg class="w-5 h-5 text-red-600 mt-0.5 mr-3" fill="currentColor" viewBox="0 0 20 20">
-								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+	<!-- Hero Section -->
+	<main class="flex-1">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-20">
+			<div class="grid lg:grid-cols-2 gap-12 items-center">
+
+				<!-- Left Column: Hero Text -->
+				<div class="text-center lg:text-left">
+					<h1 class="text-4xl md:text-5xl lg:text-6xl font-extrabold text-gray-900 leading-tight mb-6">
+						Turn Your Drive Into an
+						<span class="text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-orange-500">
+							Audio Journey
+						</span>
+					</h1>
+					<p class="text-xl text-gray-600 mb-8 leading-relaxed">
+						Experience your route like never before. Get AI-generated audio narration that brings your drive to life with interesting facts and stories about places along the way.
+					</p>
+
+					<!-- Features -->
+					<div class="grid sm:grid-cols-2 gap-4 mb-8">
+						<div class="flex items-start space-x-3">
+							<svg class="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
 							</svg>
-							<div class="flex-1">
-								<p class="text-sm text-red-800">{error.message}</p>
-								{#if error.canRetry}
-									<button
-										type="button"
-										on:click={retry}
-										class="mt-2 text-sm font-medium text-red-600 hover:text-red-800"
-									>
-										Try again
-									</button>
-								{/if}
+							<div class="text-left">
+								<p class="font-semibold text-gray-900">Auto-Triggered Audio</p>
+								<p class="text-sm text-gray-600">Plays automatically at the right moments</p>
+							</div>
+						</div>
+						<div class="flex items-start space-x-3">
+							<svg class="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+							</svg>
+							<div class="text-left">
+								<p class="font-semibold text-gray-900">Turn-by-Turn Nav</p>
+								<p class="text-sm text-gray-600">Clear directions every step of the way</p>
+							</div>
+						</div>
+						<div class="flex items-start space-x-3">
+							<svg class="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+							</svg>
+							<div class="text-left">
+								<p class="font-semibold text-gray-900">AI-Generated Stories</p>
+								<p class="text-sm text-gray-600">Unique content for every trip</p>
+							</div>
+						</div>
+						<div class="flex items-start space-x-3">
+							<svg class="w-6 h-6 text-green-500 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+								<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+							</svg>
+							<div class="text-left">
+								<p class="font-semibold text-gray-900">Live Map View</p>
+								<p class="text-sm text-gray-600">See your route and position in real-time</p>
 							</div>
 						</div>
 					</div>
-				{/if}
+				</div>
 
-				<!-- FR-004: Loading state or Submit button -->
-				<button
-					type="submit"
-					disabled={isLoading}
-					class="w-full bg-blue-600 text-white py-3 px-6 rounded-lg font-medium hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
-				>
-					{#if isLoading}
-						<!-- FR-004: Loading state -->
-						<span class="flex items-center justify-center">
-							<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
-								<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
-								<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
-							</svg>
-							Building your drive...
-						</span>
-					{:else}
-						Generate Drive
-					{/if}
-				</button>
-			</form>
+				<!-- Right Column: Form -->
+				<div>
+					<div class="card max-w-md mx-auto lg:mx-0">
+						<div class="mb-6">
+							<h2 class="text-2xl font-bold text-gray-900 mb-2">Plan Your Drive</h2>
+							<p class="text-gray-600">Enter your route to get started</p>
+						</div>
 
-			<!-- Help text -->
-			<div class="mt-6 text-center text-sm text-gray-600">
-				<p>Enter any two locations to get started.</p>
-				<p class="mt-1">We'll plan your route with audio narration along the way.</p>
+						<form on:submit={handleSubmit} class="space-y-5">
+							<!-- Origin -->
+							<div>
+								<label for="origin" class="block text-sm font-semibold text-gray-700 mb-2">
+									Starting Point
+								</label>
+								<div class="relative">
+									<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+										<svg class="w-5 h-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
+											<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+										</svg>
+									</div>
+									<input
+										type="text"
+										id="origin"
+										bind:value={origin}
+										disabled={isLoading}
+										placeholder="e.g., Seattle, WA"
+										class="input-field pl-11"
+										required
+									/>
+								</div>
+							</div>
+
+							<!-- Destination -->
+							<div>
+								<label for="destination" class="block text-sm font-semibold text-gray-700 mb-2">
+									Destination
+								</label>
+								<div class="relative">
+									<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+										<svg class="w-5 h-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
+											<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+										</svg>
+									</div>
+									<input
+										type="text"
+										id="destination"
+										bind:value={destination}
+										disabled={isLoading}
+										placeholder="e.g., Portland, OR"
+										class="input-field pl-11"
+										required
+									/>
+								</div>
+							</div>
+
+							<!-- Error Display -->
+							{#if error}
+								<div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-lg" role="alert">
+									<div class="flex items-start">
+										<svg class="w-5 h-5 text-red-600 mt-0.5 mr-3 flex-shrink-0" fill="currentColor" viewBox="0 0 20 20">
+											<path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clip-rule="evenodd"/>
+										</svg>
+										<div class="flex-1">
+											<p class="text-sm font-medium text-red-800">{error.message}</p>
+											{#if error.canRetry}
+												<button
+													type="button"
+													on:click={retry}
+													class="mt-2 text-sm font-semibold text-red-700 hover:text-red-800"
+												>
+													Try again →
+												</button>
+											{/if}
+										</div>
+									</div>
+								</div>
+							{/if}
+
+							<!-- Submit Button -->
+							<button
+								type="submit"
+								disabled={isLoading}
+								class="btn-primary w-full disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none"
+							>
+								{#if isLoading}
+									<span class="flex items-center justify-center">
+										<svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+											<circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+											<path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/>
+										</svg>
+										Building your drive...
+									</span>
+								{:else}
+									<span class="flex items-center justify-center">
+										Generate My Drive
+										<svg class="ml-2 w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7l5 5m0 0l-5 5m5-5H6"/>
+										</svg>
+									</span>
+								{/if}
+							</button>
+						</form>
+
+						<!-- Demo Suggestion -->
+						<div class="mt-6 pt-6 border-t border-gray-200">
+							<p class="text-xs text-gray-500 text-center">
+								<span class="font-semibold">Try it:</span> Bothell, WA → Lake Forest Park, WA
+							</p>
+						</div>
+					</div>
+				</div>
 			</div>
-		</main>
-	</div>
-</div>
+		</div>
+	</main>
 
-<style>
-	/* Ensure inputs are touch-friendly on mobile */
-	input {
-		min-height: 44px; /* iOS recommended minimum */
-	}
-</style>
+	<!-- Footer -->
+	<footer class="bg-white border-t border-gray-200 mt-auto">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+			<div class="flex flex-col md:flex-row justify-between items-center space-y-4 md:space-y-0">
+				<p class="text-sm text-gray-500">
+					Powered by Google Maps, OpenAI, and ElevenLabs
+				</p>
+				<div class="flex items-center space-x-4 text-sm text-gray-500">
+					<span>© 2025 Roadtripping</span>
+				</div>
+			</div>
+		</div>
+	</footer>
+</div>

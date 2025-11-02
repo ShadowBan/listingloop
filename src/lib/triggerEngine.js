@@ -34,6 +34,9 @@ export function createTriggerEngine({ callouts, rules }) {
 		if (lastTriggerTime !== null) {
 			const timeSinceLastTrigger = now - lastTriggerTime;
 			if (timeSinceLastTrigger < rules.minGapMs) {
+				// Debug: Log gap enforcement
+				const remaining = Math.ceil((rules.minGapMs - timeSinceLastTrigger) / 1000);
+				console.log(`⏸️ Gap enforcement: ${remaining}s remaining before next callout`);
 				return null; // Still in cooldown period
 			}
 		}
@@ -53,6 +56,7 @@ export function createTriggerEngine({ callouts, rules }) {
 				playedCallouts.add(callout.id);
 				lastTriggerTime = now;
 
+				console.log(`✅ Callout ${callout.id} triggered at offset ${currentOffset}m (target: ${callout.offset_m}m, distance: ${distance}m)`);
 				return callout;
 			}
 		}

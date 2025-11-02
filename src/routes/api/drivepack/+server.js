@@ -94,37 +94,67 @@ export async function POST({ request, fetch }) {
 		const distanceTable = buildDistanceTable(points);
 
 		// FR-006: Callout selection algorithm (T030)
-		const calloutCandidates = selectCalloutLocations(leg, distanceTable);
+		const calloutCandidates = await selectCalloutLocations(leg, distanceTable, fetch);
 
 		// FR-007, FR-008: Generate narration and audio for each callout (T031)
 		// FR-038: Graceful degradation - continue even if some callouts fail (T033)
 		const callouts = [];
 		let calloutIndex = 0;
 
+		// Calculate time context for narration
+		const currentTime = new Date();
+		const estimatedDurationSeconds = leg.duration?.value || 0;
+		const estimatedArrivalTime = new Date(currentTime.getTime() + estimatedDurationSeconds * 1000);
+
+		// Generate unique drive ID first (used in callout IDs to prevent cache collisions)
+		const driveId = `drive_${Date.now()}`;
 		for (const candidate of calloutCandidates) {
 			try {
-				const calloutId = `callout_${calloutIndex}`;
+				// Include drive ID in callout ID to prevent cache collisions between drives
+			const calloutId = `${driveId}_callout_${calloutIndex}`;
 
-				// Generate narration text
-				const narrateResponse = await fetch('/api/narrate', {
+				// Determine position in narrative (intro, middle, outro)
+				let position = 'middle';
+				if (calloutIndex === 0) {
+					position = 'intro';
+				} else if (calloutIndex === calloutCandidates.length - 1) {
+					position = 'outro';
+				}
+
+				// Generate narration text with rich context
+				const narrateResponse = await fetch('http://localhost:5173/api/narrate', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
 						kind: candidate.kind,
 						name: candidate.name,
-						context: candidate.context
+						context: {
+							...candidate.context,
+							fullAddress: candidate.fullAddress
+						},
+						location: candidate.location || {},
+						driveInfo: {
+							origin: leg.start_address,
+							destination: leg.end_address,
+							totalDistance: leg.distance.value,
+							currentTime: currentTime.toISOString(),
+							estimatedArrivalTime: estimatedArrivalTime.toISOString(),
+							estimatedDuration: estimatedDurationSeconds
+						},
+						position
 					})
 				});
 
 				if (!narrateResponse.ok) {
-					console.error(`Failed to generate narration for ${candidate.name}`);
+					const errorData = await narrateResponse.json().catch(() => ({}));
+					console.error(`Failed to generate narration for ${candidate.name}:`, narrateResponse.status, errorData);
 					continue; // FR-038: Skip this callout, continue with others
 				}
 
 				const { text } = await narrateResponse.json();
 
 				// Generate audio from text
-				const voiceResponse = await fetch('/api/voice', {
+				const voiceResponse = await fetch('http://localhost:5173/api/voice', {
 					method: 'POST',
 					headers: { 'Content-Type': 'application/json' },
 					body: JSON.stringify({
@@ -134,7 +164,8 @@ export async function POST({ request, fetch }) {
 				});
 
 				if (!voiceResponse.ok) {
-					console.error(`Failed to generate audio for ${candidate.name}`);
+					const errorData = await voiceResponse.json().catch(() => ({}));
+					console.error(`Failed to generate audio for ${candidate.name}:`, voiceResponse.status, errorData);
 					continue; // FR-038: Skip this callout, continue with others
 				}
 
@@ -160,7 +191,7 @@ export async function POST({ request, fetch }) {
 
 		// FR-009: Assemble Drive Pack
 		const drivePack = {
-			id: `drive_${Date.now()}`,
+		id: driveId,
 			polyline,
 			steps,
 			callouts,
@@ -191,95 +222,160 @@ export async function POST({ request, fetch }) {
 }
 
 /**
+ * Reverse geocode a lat/lng to get the locality (city/town)
+ */
+async function reverseGeocode(lat, lng, fetch) {
+	try {
+		const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${GOOGLE_MAPS_API_KEY}`;
+		const response = await fetch(url);
+		if (!response.ok) return null;
+
+		const data = await response.json();
+		if (data.status !== 'OK' || !data.results || data.results.length === 0) {
+			return null;
+		}
+
+		// Extract locality (city/town) from address components
+		const result = data.results[0];
+		for (const component of result.address_components) {
+			if (component.types.includes('locality')) {
+				return component.long_name;
+			}
+			// Fallback to sublocality (neighborhood)
+			if (component.types.includes('sublocality') || component.types.includes('sublocality_level_1')) {
+				return component.long_name;
+			}
+		}
+
+		return null;
+	} catch (error) {
+		console.warn('Reverse geocoding error:', error.message);
+		return null;
+	}
+}
+
+/**
  * FR-006: Callout selection algorithm
- * Identifies interesting locations along the route for audio narration
+ * Identifies unique towns/neighborhoods along the route for audio narration
  *
- * Strategy for MVP:
- * - Extract locality/city names from route steps
- * - Create callouts for city boundaries and destination
- * - Enforce minimum 2km spacing
- * - Target 3-5 callouts for typical routes
+ * Strategy:
+ * - Intro: Start of journey (plays immediately)
+ * - Middle: Each unique town/neighborhood along the route (sampled every 1.5km)
+ * - Outro: 2 miles before destination
+ * - Enforce minimum 2km spacing between callouts
  *
  * @param {Object} leg - Google Directions API leg object
  * @param {Array} distanceTable - Points with cumulative distances
- * @returns {Array} Array of callout candidates
+ * @param {Function} fetch - Fetch function for API calls
+ * @returns {Promise<Array>} Array of callout candidates
  */
-function selectCalloutLocations(leg, distanceTable) {
+async function selectCalloutLocations(leg, distanceTable, fetch) {
 	const candidates = [];
 	const minSpacingMeters = 2000; // 2km minimum spacing
-	let lastCalloutOffset = -minSpacingMeters; // Allow first callout immediately
+	const seenLocalities = new Set();
 
-	// Helper: Check if we can add a callout at this offset
-	const canAddCallout = (offset) => {
-		return offset - lastCalloutOffset >= minSpacingMeters;
-	};
-
-	// 1. Start of drive callout (first city/locality from start address)
+	// 1. Start of drive callout (intro) - plays immediately
 	const startAddress = leg.start_address;
 	const startLocality = extractLocality(startAddress);
-	if (startLocality && canAddCallout(0)) {
+	if (startLocality) {
 		candidates.push({
 			kind: 'city-entry',
 			name: startLocality,
-			offset_m: 500, // Slight delay so narration starts after beginning drive
+			offset_m: 0, // Play immediately at start
 			location: {
 				lat: leg.start_location.lat,
 				lng: leg.start_location.lng
 			},
+			fullAddress: startAddress,
 			context: {
 				notable_feature: 'Starting point of your journey'
 			}
 		});
-		lastCalloutOffset = 500;
+		seenLocalities.add(startLocality.toLowerCase());
 	}
 
-	// 2. Mid-route callouts from step data
-	// Look for steps that mention city/locality names
-	let cumulativeDistance = 0;
-	for (const step of leg.steps) {
-		const stepMidpoint = cumulativeDistance + step.distance.value / 2;
-		cumulativeDistance += step.distance.value;
+	// 2. Sample points along the route to identify unique towns/neighborhoods
+	const totalDistance = leg.distance.value;
+	const sampleInterval = 1500; // Sample every 1.5km to catch more towns
+	let lastCalloutOffset = 0; // Start after intro
 
-		// Extract location names from step instructions
-		const locationName = extractLocationFromInstruction(step.html_instructions);
-
-		if (locationName && canAddCallout(stepMidpoint)) {
-			// Find the geographic point at this offset
-			const point = findPointAtOffset(distanceTable, stepMidpoint);
-
-			candidates.push({
-				kind: 'poi',
-				name: locationName,
-				offset_m: stepMidpoint,
-				location: point ? { lat: point.lat, lng: point.lng } : undefined
-			});
-			lastCalloutOffset = stepMidpoint;
+	for (let offset = sampleInterval; offset < totalDistance - 4000; offset += sampleInterval) {
+		// Skip if too close to last callout
+		if (offset - lastCalloutOffset < minSpacingMeters) {
+			continue;
 		}
 
-		// Limit to avoid too many callouts
-		if (candidates.length >= 4) break;
+		// Find the geographic point at this offset
+		const point = findPointAtOffset(distanceTable, offset);
+		if (!point) continue;
+
+		// Actually reverse geocode this point to find the city/town
+		const localityAtPoint = await reverseGeocode(point.lat, point.lng, fetch);
+
+		// Only add if it's a new unique locality
+		if (localityAtPoint && !seenLocalities.has(localityAtPoint.toLowerCase())) {
+			candidates.push({
+				kind: 'poi',
+				name: localityAtPoint,
+				offset_m: offset,
+				location: { lat: point.lat, lng: point.lng },
+				fullAddress: null, // Will be enriched by geocoding in narrate API
+				context: {
+					note: 'Town or neighborhood along the route'
+				}
+			});
+			seenLocalities.add(localityAtPoint.toLowerCase());
+			lastCalloutOffset = offset;
+		}
 	}
 
-	// 3. Destination area callout
-	const totalDistance = leg.distance.value;
-	const destinationOffset = Math.max(0, totalDistance - 1000); // 1km before arrival
+	// 3. Destination area callout (outro) - 2 miles before arrival
+	const destinationOffset = Math.max(0, totalDistance - 3218);
+	const endLocality = extractLocality(leg.end_address);
+	const destPoint = findPointAtOffset(distanceTable, destinationOffset);
 
-	if (canAddCallout(destinationOffset)) {
-		const endLocality = extractLocality(leg.end_address);
-		const destPoint = findPointAtOffset(distanceTable, destinationOffset);
-
-		candidates.push({
-			kind: 'destination',
-			name: endLocality || 'your destination',
-			offset_m: destinationOffset,
-			location: destPoint ? { lat: destPoint.lat, lng: destPoint.lng } : undefined,
-			context: {
-				notable_feature: 'Final destination approaching'
-			}
-		});
-	}
+	candidates.push({
+		kind: 'destination',
+		name: endLocality || 'your destination',
+		offset_m: destinationOffset,
+		location: destPoint ? { lat: destPoint.lat, lng: destPoint.lng } : undefined,
+		fullAddress: leg.end_address,
+		context: {
+			notable_feature: 'Final destination approaching',
+			destinationName: leg.end_address // Full destination for outro narration
+		}
+	});
 
 	return candidates;
+}
+
+/**
+ * Find the locality/city name near a specific offset by examining nearby steps
+ */
+function findLocalityNearOffset(steps, targetOffset) {
+	let cumulativeDistance = 0;
+
+	for (const step of steps) {
+		const stepStart = cumulativeDistance;
+		const stepEnd = cumulativeDistance + step.distance.value;
+
+		// Check if target offset is within this step
+		if (targetOffset >= stepStart && targetOffset <= stepEnd) {
+			// Try to extract a locality from the instruction
+			const locality = extractLocationFromInstruction(step.html_instructions);
+			if (locality) return locality;
+
+			// If no locality in instruction, extract from start_address
+			if (step.start_address) {
+				const loc = extractLocality(step.start_address);
+				if (loc) return loc;
+			}
+		}
+
+		cumulativeDistance = stepEnd;
+	}
+
+	return null;
 }
 
 /**

@@ -33,26 +33,28 @@ export async function POST({ request }) {
 			);
 		}
 
-		// Validate id pattern
-		if (!id.match(/^callout_\d+$/)) {
+		// Validate id pattern (accepts both old and new format for compatibility)
+		// Old format: callout_0
+		// New format: drive_1762066520562_callout_0
+		if (!id.match(/^(drive_\d+_)?callout_\d+$/)) {
 			return json(
 				{
 					error: {
 						code: 'INVALID_INPUT',
-						message: 'id must match pattern: callout_<number>'
+						message: 'id must match pattern: callout_<number> or drive_<id>_callout_<number>'
 					}
 				},
 				{ status: 400 }
 			);
 		}
 
-		// Validate text length
-		if (text.length > 500) {
+		// Validate text length (ElevenLabs can handle much longer text)
+		if (text.length > 5000) {
 			return json(
 				{
 					error: {
 						code: 'INVALID_INPUT',
-						message: 'text must not exceed 500 characters'
+						message: 'text must not exceed 5000 characters'
 					}
 				},
 				{ status: 400 }
