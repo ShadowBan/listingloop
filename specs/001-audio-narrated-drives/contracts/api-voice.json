@@ -1,0 +1,205 @@
+{
+  "endpoint": "/api/voice",
+  "methods": ["POST", "GET"],
+  "description": "Generate text-to-speech audio using ElevenLabs and stream MP3 files",
+
+  "POST": {
+    "description": "Convert text to speech and cache in memory",
+    "request": {
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": {
+        "type": "object",
+        "required": ["id", "text"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique identifier for caching this audio",
+            "example": "callout_1",
+            "pattern": "^callout_\\d+$"
+          },
+          "text": {
+            "type": "string",
+            "description": "Narration text to convert to speech",
+            "example": "We're entering Kenmore, a lakeside city at the north end of Lake Washington...",
+            "validation": "Non-empty string, max 500 characters"
+          },
+          "voice_id": {
+            "type": "string",
+            "description": "Optional ElevenLabs voice ID (uses default if omitted)",
+            "example": "21m00Tcm4TlvDq8ikWAM"
+          },
+          "stability": {
+            "type": "number",
+            "description": "Voice stability (0.0-1.0), default 0.5",
+            "example": 0.5,
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "similarity_boost": {
+            "type": "number",
+            "description": "Voice similarity boost (0.0-1.0), default 0.75",
+            "example": 0.75,
+            "minimum": 0.0,
+            "maximum": 1.0
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Audio successfully generated and cached",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "object",
+          "required": ["audioUrl"],
+          "properties": {
+            "audioUrl": {
+              "type": "string",
+              "description": "URL to stream the generated audio",
+              "example": "/api/voice?id=callout_1"
+            },
+            "duration": {
+              "type": "number",
+              "description": "Optional audio duration in seconds",
+              "example": 18.5
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Invalid request (missing id or text)",
+        "body": {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "example": "INVALID_INPUT"
+                },
+                "message": {
+                  "type": "string",
+                  "example": "id and text are required"
+                }
+              }
+            }
+          }
+        }
+      },
+      "500": {
+        "description": "ElevenLabs API failure",
+        "body": {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "example": "TTS_SERVICE_ERROR"
+                },
+                "message": {
+                  "type": "string",
+                  "example": "Failed to generate audio"
+                },
+                "details": {
+                  "type": "string",
+                  "description": "Optional debug information",
+                  "example": "ElevenLabs API quota exceeded"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+
+  "GET": {
+    "description": "Stream previously generated audio file",
+    "request": {
+      "headers": {},
+      "query_parameters": {
+        "id": {
+          "type": "string",
+          "description": "Callout ID to retrieve",
+          "example": "callout_1",
+          "required": true
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Audio file streamed successfully",
+        "headers": {
+          "Content-Type": "audio/mpeg",
+          "Content-Length": "number (bytes)",
+          "Cache-Control": "private, max-age=3600"
+        },
+        "body": {
+          "type": "binary",
+          "description": "MP3 audio data",
+          "format": "audio/mpeg"
+        }
+      },
+      "404": {
+        "description": "Audio file not found in cache",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "type": "object",
+          "properties": {
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "example": "AUDIO_NOT_FOUND"
+                },
+                "message": {
+                  "type": "string",
+                  "example": "Audio file not found or session expired"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+
+  "implementation_notes": {
+    "elevenlabs_integration": {
+      "endpoint": "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+      "voice_selection": "Use a conversational voice like 'Rachel' (21m00Tcm4TlvDq8ikWAM) or 'Antoni' (ErXwobaYiN019PkySvjV) for friendly, informative tone",
+      "audio_format": "MP3, 128kbps bitrate, mono channel",
+      "typical_response_time": "2-4 seconds for 15-25 second narration"
+    },
+    "caching_strategy": {
+      "storage": "In-memory Map: audioCache = new Map<string, Buffer>()",
+      "lifecycle": "Created during drive generation, persists until server restart or manual cleanup",
+      "cleanup": "Optional: Remove entries older than 1 hour to prevent memory bloat (not critical for MVP)",
+      "alternatives": "Write to /tmp/ directory and serve as static files (more scalable for production)"
+    },
+    "streaming": {
+      "method": "Pipe buffer to response with proper Content-Type and Content-Length headers",
+      "browser_compatibility": "HTML5 <audio> element supports MP3 in all modern browsers",
+      "preloading": "Audio is pre-generated before drive starts, no streaming delay during playback"
+    }
+  },
+
+  "notes": [
+    "POST method is called internally by /api/drivepack during drive generation",
+    "GET method is called by client <audio> elements during the drive",
+    "Audio files are ephemeral and not persisted to disk in MVP",
+    "If audio generation fails for a callout, the drive should still proceed without that callout (graceful degradation)",
+    "Consider rate limiting to prevent abuse in production",
+    "Voice consistency: Use the same voice_id for all callouts in a drive session"
+  ]
+}
