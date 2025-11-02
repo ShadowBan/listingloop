@@ -30,16 +30,16 @@ Based on plan.md structure:
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 Initialize SvelteKit project with JavaScript (no TypeScript) in repository root
-- [ ] T002 [P] Install dependencies: SvelteKit, Tailwind CSS, Vitest in package.json
-- [ ] T003 [P] Configure Tailwind CSS in tailwind.config.js and src/app.css
-- [ ] T004 [P] Configure Vitest in vite.config.js for unit and integration tests
-- [ ] T005 [P] Configure ESLint for JavaScript in .eslintrc.js
-- [ ] T006 [P] Create .env.example with API key placeholders (GOOGLE_MAPS_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY)
-- [ ] T007 [P] Create .gitignore with .env, node_modules, .svelte-kit, build
-- [ ] T008 Create project structure: src/routes/, src/lib/, tests/unit/, tests/integration/, tests/e2e/
+- [x] T001 Initialize SvelteKit project with JavaScript (no TypeScript) in repository root
+- [x] T002 [P] Install dependencies: SvelteKit, Tailwind CSS, Vitest in package.json
+- [x] T003 [P] Configure Tailwind CSS in tailwind.config.js and src/app.css
+- [x] T004 [P] Configure Vitest in vite.config.js for unit and integration tests
+- [x] T005 [P] Configure ESLint for JavaScript in eslint.config.js
+- [x] T006 [P] Create .env.example with API key placeholders (GOOGLE_MAPS_API_KEY, OPENAI_API_KEY, ELEVENLABS_API_KEY)
+- [x] T007 [P] Create .gitignore with .env, node_modules, .svelte-kit, build
+- [x] T008 Create project structure: src/routes/, src/lib/, tests/unit/, tests/integration/, tests/e2e/
 
-**Checkpoint**: Project structure initialized, dependencies installed
+**Checkpoint**: ✅ Project structure initialized, dependencies installed
 
 ---
 
@@ -51,31 +51,31 @@ Based on plan.md structure:
 
 ### Utility Libraries (All User Stories Depend On These)
 
-- [ ] T009 [P] **TDD**: Write unit tests for polyline decode in tests/unit/geo.test.js (FR-005)
-- [ ] T010 [P] **TDD**: Write unit tests for distance calculations in tests/unit/geo.test.js (FR-018)
-- [ ] T011 [P] **TDD**: Write unit tests for route projection in tests/unit/geo.test.js (FR-018)
-- [ ] T012 Implement polyline decoding in src/lib/geo.js (make T009 pass)
-- [ ] T013 Implement distance table builder in src/lib/geo.js (make T010 pass)
-- [ ] T014 Implement route projection (lat/lng → offset_m) in src/lib/geo.js (make T011 pass)
+- [x] T009 [P] **TDD**: Write unit tests for polyline decode in tests/unit/geo.test.js (FR-005)
+- [x] T010 [P] **TDD**: Write unit tests for distance calculations in tests/unit/geo.test.js (FR-018)
+- [x] T011 [P] **TDD**: Write unit tests for route projection in tests/unit/geo.test.js (FR-018)
+- [x] T012 Implement polyline decoding in src/lib/geo.js (make T009 pass)
+- [x] T013 Implement distance table builder in src/lib/geo.js (make T010 pass)
+- [x] T014 Implement route projection (lat/lng → offset_m) in src/lib/geo.js (make T011 pass)
 
 ### Trigger Engine (US3 Depends On This)
 
-- [ ] T015 [P] **TDD**: Write unit tests for trigger range detection in tests/unit/triggerEngine.test.js (FR-021, FR-022)
-- [ ] T016 [P] **TDD**: Write unit tests for minimum gap enforcement in tests/unit/triggerEngine.test.js (FR-023, FR-024)
-- [ ] T017 [P] **TDD**: Write unit tests for played callout tracking in tests/unit/triggerEngine.test.js (FR-025, FR-026)
-- [ ] T018 Implement trigger engine factory in src/lib/triggerEngine.js (make T015-T017 pass)
+- [x] T015 [P] **TDD**: Write unit tests for trigger range detection in tests/unit/triggerEngine.test.js (FR-021, FR-022)
+- [x] T016 [P] **TDD**: Write unit tests for minimum gap enforcement in tests/unit/triggerEngine.test.js (FR-023, FR-024)
+- [x] T017 [P] **TDD**: Write unit tests for played callout tracking in tests/unit/triggerEngine.test.js (FR-025, FR-026)
+- [x] T018 Implement trigger engine factory in src/lib/triggerEngine.js (make T015-T017 pass)
 
 ### Google Maps Integration (US1, US2 Depend On This)
 
-- [ ] T019 [P] Implement Google Maps initialization in src/lib/googleMap.js (FR-012)
-- [ ] T020 [P] Implement polyline rendering in src/lib/googleMap.js (FR-012)
-- [ ] T021 [P] Implement position marker management in src/lib/googleMap.js (FR-013, FR-015)
+- [x] T019 [P] Implement Google Maps initialization in src/lib/googleMap.js (FR-012)
+- [x] T020 [P] Implement polyline rendering in src/lib/googleMap.js (FR-012)
+- [x] T021 [P] Implement position marker management in src/lib/googleMap.js (FR-013, FR-015)
 
 ### Audio Player (US3 Depends On This)
 
-- [ ] T022 Implement audio player with queue management in src/lib/audioPlayer.js (FR-027, FR-028, FR-031)
+- [x] T022 Implement audio player with queue management in src/lib/audioPlayer.js (FR-027, FR-028, FR-031)
 
-**Checkpoint**: Foundation ready - user story implementation can now begin in parallel
+**Checkpoint**: ✅ Foundation ready - user story implementation can now begin in parallel
 
 ---
 
