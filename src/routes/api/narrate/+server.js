@@ -80,6 +80,7 @@ export async function POST({ request }) {
 			name,
 			context = {},
 			location = {},
+			enrichment = null, // Wikipedia and Google Places data
 			driveInfo = {},
 			position = 'middle' // 'intro', 'middle', or 'outro'
 		} = body;
@@ -153,9 +154,8 @@ export async function POST({ request }) {
 
 	// Add time context
 	let timeContext = '';
-	if (driveInfo.currentTime && driveInfo.estimatedArrivalTime) {
+	if (driveInfo.currentTime) {
 		const currentTime = new Date(driveInfo.currentTime);
-		const arrivalTime = new Date(driveInfo.estimatedArrivalTime);
 		const hour = currentTime.getHours();
 
 		// Determine time of day
@@ -167,9 +167,47 @@ export async function POST({ request }) {
 
 		timeContext = `Current Time: ${currentTime.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })} (${timeOfDay})`;
 
-		if (driveInfo.estimatedDuration) {
+		// For intro: use total trip time
+		// For middle/outro: use remaining time from this point
+		if (position === 'intro' && driveInfo.estimatedDuration && driveInfo.estimatedArrivalTime) {
+			const arrivalTime = new Date(driveInfo.estimatedArrivalTime);
 			const durationMinutes = Math.round(driveInfo.estimatedDuration / 60);
 			timeContext += `\nEstimated Arrival: ${arrivalTime.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })} (~${durationMinutes} min drive)`;
+		} else if ((position === 'middle' || position === 'outro') && driveInfo.remainingTime) {
+			const remainingMinutes = Math.round(driveInfo.remainingTime / 60);
+			if (driveInfo.finalArrivalTime) {
+				const finalArrival = new Date(driveInfo.finalArrivalTime);
+				timeContext += `\nTime to Destination: ~${remainingMinutes} minutes (arriving ${finalArrival.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })})`;
+			} else {
+				timeContext += `\nTime to Destination: ~${remainingMinutes} minutes`;
+			}
+		}
+	}
+
+	// Build enrichment context from Wikipedia and Google Places
+	let enrichmentContext = '';
+	if (enrichment && enrichment.enriched) {
+		enrichmentContext += '\n## REAL FACTS AND DATA:\n';
+
+		if (enrichment.wikipedia) {
+			enrichmentContext += '\nWikipedia Summary:\n';
+			enrichmentContext += 'Title: ' + enrichment.wikipedia.title + '\n';
+			if (enrichment.wikipedia.description) {
+				enrichmentContext += 'Description: ' + enrichment.wikipedia.description + '\n';
+			}
+			if (enrichment.wikipedia.extract) {
+				enrichmentContext += 'Extract: ' + enrichment.wikipedia.extract + '\n';
+			}
+		}
+
+		if (enrichment.nearbyPlaces && enrichment.nearbyPlaces.length > 0) {
+			enrichmentContext += '\nNearby Landmarks and Attractions:\n';
+			enrichment.nearbyPlaces.forEach((place, i) => {
+				enrichmentContext += (i + 1) + '. ' + place.name;
+				if (place.rating) enrichmentContext += ' (Rating: ' + place.rating + '⭐)';
+				enrichmentContext += '\n';
+				if (place.vicinity) enrichmentContext += '   Location: ' + place.vicinity + '\n';
+			});
 		}
 	}
 		// Construct podcast-style prompt based on position
@@ -222,7 +260,7 @@ Your narration should:
 			const destinationName = context.destinationName || name;
 			userPrompt = `Create an outro narration for arrival at: ${destinationName}
 
-You are now 2 miles from the final destination. Focus on THIS SPECIFIC DESTINATION, not any towns along the way.
+You are now approaching the final destination (check the "Time to Destination" above for remaining time). Focus on THIS SPECIFIC DESTINATION, not any towns along the way.
 
 LOCATION CONTEXT:
 ${locationContext.join('\n')}
@@ -235,11 +273,11 @@ ${driveContext}
 
 GUIDELINES:
 - CRITICAL: Focus on the actual destination (${destinationName}), not intermediate locations
-- Use the full destination address/location in your narration
-- Build excitement about arrival at THIS specific place
+- CRITICAL: Use the "Time to Destination" shown above - you are approaching NOW (in minutes), not starting the trip
+- Build excitement about imminent arrival at THIS specific place
 - Share what makes the destination interesting
 - Mention weather if it affects the visit
-- Make it clear you're arriving at the final destination`;
+- Make it clear you're arriving at the final destination VERY SOON (in the next few minutes)`;
 
 		} else {
 			// Middle narration - points of interest along the route
@@ -266,6 +304,8 @@ ${timeContext}
 
 ${driveContext}
 
+${enrichmentContext}
+
 REFERENCE INFO:
 Location name from navigation: ${name}
 ${Object.entries(context)
@@ -273,17 +313,14 @@ ${Object.entries(context)
 				.join('\n')}
 
 GUIDELINES:
-- CRITICAL: Use the GEOCODED LOCATION from coordinates above, not just "${name}"
-- Use full geographic context to disambiguate (city, state, country)
-- If ${name} doesn't match the coordinates location, talk about where you ACTUALLY are based on coordinates
-- If nothing interesting about this exact spot, expand scope:
-  * Try the neighborhood or district
-  * Try the city or town
-  * Try the broader region or county
-  * Try state-level facts if all else fails
-- Highway driving: Share regional history, geography, or cultural facts
-- Make it feel like a curated podcast for THIS specific trip
-- Mention weather only if it's relevant to the location or experience`;
+- CRITICAL: Use ONLY the facts provided in the REAL FACTS AND DATA section above
+- Do NOT make up or hallucinate any information
+- If Wikipedia data is provided, use specific facts from the extract
+- If nearby landmarks are listed, mention 1-2 of the most interesting ones
+- Focus on what makes this location unique and interesting
+- Make it feel like a curated podcast segment with real information
+- Mention weather only if it's relevant to the location or experience
+- Keep it factual but engaging - like a knowledgeable tour guide`;
 		}
 
 		// Call OpenAI API with appropriate token limits

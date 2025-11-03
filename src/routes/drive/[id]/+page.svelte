@@ -295,6 +295,15 @@
 		isSimulating = true;
 		simulationIndex = 0;
 
+		// Explicitly trigger intro callout at position 0
+		const introCallout = triggerEngine.onPosition(0);
+		if (introCallout && audioPlayer) {
+			console.log('🎬 Starting with intro callout:', introCallout.id);
+			audioPlayer.play(introCallout).catch(error => {
+				console.error('Failed to play intro callout:', error);
+			});
+		}
+
 		// Use a consistent update interval for smooth animation
 		// Update every 150ms regardless of speed
 		const intervalMs = 150;
@@ -356,6 +365,74 @@
 			rules: drivePack.rules
 		});
 		console.log('⏹️ Simulation stopped: Gap enforcement RESTORED');
+	}
+
+	/**
+	 * Replay simulation - restart from beginning
+	 */
+	function replaySimulation() {
+		// Stop current simulation if running
+		if (isSimulating) {
+			stopSimulation();
+		}
+
+		// Reset audio player
+		if (audioPlayer) {
+			audioPlayer.stop();
+		}
+
+		// Small delay to ensure clean state
+		setTimeout(() => {
+			startSimulation();
+		}, 100);
+	}
+
+	/**
+	 * Export drivepack with all audio and scripts
+	 */
+	async function exportDrivepack() {
+		if (!drivePack) return;
+
+		// Create export data with all information
+		const exportData = {
+			metadata: {
+				exportDate: new Date().toISOString(),
+				driveId: drivePack.id,
+				origin: drivePack.origin,
+				destination: drivePack.destination,
+				createdAt: drivePack.createdAt
+			},
+			route: {
+				polyline: drivePack.polyline,
+				steps: drivePack.steps
+			},
+			callouts: drivePack.callouts.map((callout, index) => ({
+				index,
+				id: callout.id,
+				position: index === 0 ? 'intro' : (index === drivePack.callouts.length - 1 ? 'outro' : 'middle'),
+				offset_m: callout.offset_m,
+				range_m: callout.range_m,
+				type: callout.type,
+				script: callout.text,
+				audioUrl: callout.audioUrl,
+				location: callout.location
+			})),
+			audioFiles: drivePack.callouts.map(c => c.audioUrl)
+		};
+
+		// Create downloadable JSON file
+		const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `drivepack_${drivePack.origin}_to_${drivePack.destination}_${Date.now()}.json`;
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		URL.revokeObjectURL(url);
+
+		console.log('📦 Drivepack exported:', exportData);
+		alert(`Exported drivepack with ${drivePack.callouts.length} callouts!\n\nAudio files are accessible at the URLs in the JSON file.`);
 	}
 
 	/**
@@ -464,6 +541,15 @@
 							</svg>
 							<span>{simulationSpeed}x</span>
 						</button>
+					<button
+						on:click={replaySimulation}
+						class="hidden sm:flex items-center space-x-1 bg-green-100 text-green-800 px-3 py-1.5 rounded-full text-sm font-medium hover:bg-green-200 transition-colors"
+					>
+						<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+							<path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd"/>
+						</svg>
+						<span>Replay</span>
+					</button>
 						<button
 							on:click={stopSimulation}
 							class="hidden sm:flex items-center space-x-1 bg-red-100 text-red-800 px-3 py-1.5 rounded-full text-sm font-medium hover:bg-red-200 transition-colors"
@@ -474,6 +560,16 @@
 							<span>Stop</span>
 						</button>
 					{/if}
+					<button
+						on:click={exportDrivepack}
+						class="hidden sm:flex items-center space-x-1 bg-purple-100 text-purple-800 px-3 py-1.5 rounded-full text-sm font-medium hover:bg-purple-200 transition-colors"
+						title="Export drivepack (scripts & audio)"
+					>
+						<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
+							<path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd"/>
+						</svg>
+						<span>Export</span>
+					</button>
 
 					<button
 						on:click={() => showStepsList = !showStepsList}

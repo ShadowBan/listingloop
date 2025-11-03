@@ -50,6 +50,56 @@
 		error = null;
 		handleSubmit(new Event('submit'));
 	}
+
+	async function handleFileUpload(event) {
+		const file = event.target.files?.[0];
+		if (!file) return;
+
+		try {
+			isLoading = true;
+			error = null;
+
+			const text = await file.text();
+			const drivepack = JSON.parse(text);
+
+			// Validate it's a drivepack export
+			if (!drivepack.metadata || !drivepack.callouts || !drivepack.route) {
+				throw new Error('Invalid drivepack file format');
+			}
+
+			// Navigate to drive page with the loaded drivepack
+			goto(`/drive/${drivepack.metadata.driveId}`, {
+				state: {
+					drivePack: {
+						id: drivepack.metadata.driveId,
+						origin: drivepack.metadata.origin,
+						destination: drivepack.metadata.destination,
+						polyline: drivepack.route.polyline,
+						steps: drivepack.route.steps,
+						callouts: drivepack.callouts.map(c => ({
+							id: c.id,
+							offset_m: c.offset_m,
+							range_m: c.range_m,
+							text: c.script,
+							audioUrl: c.audioUrl,
+							type: c.type,
+							location: c.location
+						})),
+						rules: { minGapMs: 60000 },
+						createdAt: drivepack.metadata.createdAt
+					}
+				}
+			});
+		} catch (err) {
+			isLoading = false;
+			error = {
+				message: err.message || 'Failed to load drivepack file',
+				canRetry: false
+			};
+			// Reset file input
+			event.target.value = '';
+		}
+	}
 </script>
 
 <svelte:head>
@@ -251,6 +301,27 @@
 							<p class="text-xs text-gray-500 text-center">
 								<span class="font-semibold">Try it:</span> Bothell, WA → Lake Forest Park, WA
 							</p>
+						</div>
+
+						<!-- Upload Previous Drivepack -->
+						<div class="mt-6 pt-6 border-t border-gray-200">
+							<div class="text-center">
+								<p class="text-sm font-semibold text-gray-700 mb-3">Or Load Previous Drive</p>
+								<label class="inline-flex items-center justify-center space-x-2 bg-gray-100 text-gray-700 px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-gray-200 transition-colors cursor-pointer">
+									<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+										<path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zM6.293 6.707a1 1 0 010-1.414l3-3a1 1 0 011.414 0l3 3a1 1 0 01-1.414 1.414L11 5.414V13a1 1 0 11-2 0V5.414L7.707 6.707a1 1 0 01-1.414 0z" clip-rule="evenodd"/>
+									</svg>
+									<span>Upload Drivepack</span>
+									<input
+										type="file"
+										accept=".json"
+										on:change={handleFileUpload}
+										class="hidden"
+										disabled={isLoading}
+									/>
+								</label>
+								<p class="text-xs text-gray-500 mt-2">Upload a previously exported drivepack JSON file</p>
+							</div>
 						</div>
 					</div>
 				</div>
