@@ -2,6 +2,7 @@
 .env
 .env.*
 !.env.example
+google-tts-key.json
 
 # Dependencies
 node_modules/

@@ -1,24 +1,30 @@
 /**
- * POST /api/voice - Generate text-to-speech audio using ElevenLabs
+ * POST /api/voice - Generate text-to-speech audio using Google Cloud TTS
  * GET /api/voice?id=X - Stream previously generated audio
  * Implements FR-008 (text-to-speech conversion and audio streaming)
  */
 
 import { json } from '@sveltejs/kit';
-import { ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID } from '$env/static/private';
+import { TextToSpeechClient } from '@google-cloud/text-to-speech';
+import { GOOGLE_APPLICATION_CREDENTIALS } from '$env/static/private';
 
 // In-memory cache for audio files
 // Map<calloutId, Buffer>
 const audioCache = new Map();
 
+// Initialize Google Cloud TTS client with explicit credentials
+const ttsClient = new TextToSpeechClient({
+	keyFilename: GOOGLE_APPLICATION_CREDENTIALS
+});
+
 /**
- * Generate audio from text using ElevenLabs API
+ * Generate audio from text using Google Cloud TTS
  * @type {import('./$types').RequestHandler}
  */
 export async function POST({ request }) {
 	try {
 		const body = await request.json();
-		const { id, text, voice_id, stability, similarity_boost } = body;
+		const { id, text, voice_name, speaking_rate } = body;
 
 		// Validate required fields
 		if (!id || !text) {
@@ -48,7 +54,7 @@ export async function POST({ request }) {
 			);
 		}
 
-		// Validate text length (ElevenLabs can handle much longer text)
+		// Validate text length
 		if (text.length > 5000) {
 			return json(
 				{
@@ -61,40 +67,34 @@ export async function POST({ request }) {
 			);
 		}
 
-		// Use provided voice_id or default from env
-		const voiceId = voice_id || ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8ikWAM';
+		// Use Journey-D voice (one of Google's best natural voices)
+		// Other good options: en-US-Journey-F, en-US-Neural2-J, en-US-Neural2-C
+		const voiceName = voice_name || 'en-US-Journey-D';
 
-		// Prepare voice settings
-		const voiceSettings = {
-			stability: stability ?? 0.5,
-			similarity_boost: similarity_boost ?? 0.75
+		// Construct the request
+		const ttsRequest = {
+			input: { text },
+			voice: {
+				languageCode: 'en-US',
+				name: voiceName
+			},
+			audioConfig: {
+				audioEncoding: 'MP3',
+				speakingRate: speaking_rate || 1.0,
+				pitch: 0.0,
+				volumeGainDb: 0.0
+			}
 		};
 
-		// Call ElevenLabs API
-		const response = await fetch(
-			`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`,
-			{
-				method: 'POST',
-				headers: {
-					'Accept': 'audio/mpeg',
-					'Content-Type': 'application/json',
-					'xi-api-key': ELEVENLABS_API_KEY
-				},
-				body: JSON.stringify({
-					text,
-					model_id: 'eleven_monolingual_v1',
-					voice_settings: voiceSettings
-				})
-			}
-		);
+		// Call Google Cloud TTS API
+		const [response] = await ttsClient.synthesizeSpeech(ttsRequest);
 
-		if (!response.ok) {
-			const errorText = await response.text();
-			throw new Error(`ElevenLabs API error: ${response.status} ${errorText}`);
+		if (!response.audioContent) {
+			throw new Error('No audio content returned from Google TTS');
 		}
 
 		// Get audio data as buffer
-		const audioBuffer = Buffer.from(await response.arrayBuffer());
+		const audioBuffer = Buffer.from(response.audioContent);
 
 		// Cache the audio
 		audioCache.set(id, audioBuffer);
@@ -104,7 +104,7 @@ export async function POST({ request }) {
 
 		return json({ audioUrl });
 	} catch (error) {
-		console.error('ElevenLabs API error:', error);
+		console.error('Google Cloud TTS error:', error);
 
 		return json(
 			{
