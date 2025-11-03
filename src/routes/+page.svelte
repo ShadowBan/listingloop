@@ -4,6 +4,7 @@
 	// Form state
 	let origin = '';
 	let destination = '';
+	let aiProvider = 'gemini'; // Default to Gemini
 
 	// UI state
 	let isLoading = false;
@@ -26,7 +27,8 @@
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({
 					origin: origin.trim(),
-					destination: destination.trim()
+					destination: destination.trim(),
+					aiProvider: aiProvider
 				})
 			});
 
@@ -246,6 +248,23 @@
 										required
 									/>
 								</div>
+							</div>
+
+							<!-- AI Provider Selection -->
+							<div>
+								<label for="aiProvider" class="block text-sm font-semibold text-gray-700 mb-2">
+									AI Narration Engine
+								</label>
+								<select
+									id="aiProvider"
+									bind:value={aiProvider}
+									disabled={isLoading}
+									class="input-field"
+								>
+									<option value="gemini">Google Gemini (Recommended)</option>
+									<option value="openai">OpenAI GPT-4</option>
+								</select>
+								<p class="mt-1 text-xs text-gray-500">Choose which AI generates your trip narration</p>
 							</div>
 
 							<!-- Error Display -->

@@ -15,7 +15,7 @@ import { decodePolyline, buildDistanceTable } from '$lib/geo.js';
 export async function POST({ request, fetch }) {
 	try {
 		const body = await request.json();
-		const { origin, destination } = body;
+		const { origin, destination, aiProvider } = body;
 
 		// FR-003: Validate both origin and destination are provided
 		if (!origin || !destination) {
@@ -141,7 +141,8 @@ export async function POST({ request, fetch }) {
 							estimatedArrivalTime: estimatedArrivalTime.toISOString(),
 							estimatedDuration: estimatedDurationSeconds
 						},
-						position
+						position,
+						aiProvider: aiProvider || 'gemini' // Pass through AI provider selection
 					})
 				});
 

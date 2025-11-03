@@ -1,6 +1,6 @@
 /**
  * POST /api/narrate
- * Generate natural-sounding narration text for a location using OpenAI
+ * Generate natural-sounding narration text for a location using AI (OpenAI or Gemini)
  * Implements FR-007 (narration text generation)
  *
  * Enhanced to provide podcast-style narration with rich geographic context,
@@ -9,11 +9,14 @@
 
 import { json } from '@sveltejs/kit';
 import OpenAI from 'openai';
-import { OPENAI_API_KEY, OPENWEATHER_API_KEY } from '$env/static/private';
+import { GoogleGenAI } from '@google/genai';
+import { OPENAI_API_KEY, OPENWEATHER_API_KEY, GOOGLE_AI_API_KEY, AI_PROVIDER } from '$env/static/private';
 
 const openai = new OpenAI({
 	apiKey: OPENAI_API_KEY
 });
+
+const genAI = GOOGLE_AI_API_KEY ? new GoogleGenAI({ apiKey: GOOGLE_AI_API_KEY }) : null;
 
 /**
  * Fetch current weather for a location
@@ -66,6 +69,55 @@ async function fetchLocationDetails(lat, lng) {
 		console.warn('Geocoding API error:', error.message);
 		return null;
 	}
+}
+
+/**
+ * Generate narration using OpenAI
+ */
+async function generateWithOpenAI(systemPrompt, userPrompt, position) {
+	// Increase token limits for longer, more detailed narrations
+	const maxTokens = position === 'intro' || position === 'outro' ? 300 : 250;
+
+	const completion = await openai.chat.completions.create({
+		model: 'gpt-4o-mini',
+		messages: [
+			{ role: 'system', content: systemPrompt },
+			{ role: 'user', content: userPrompt }
+		],
+		max_tokens: maxTokens,
+		temperature: 0.8,
+		top_p: 1.0
+	});
+
+	return completion.choices[0]?.message?.content?.trim();
+}
+
+/**
+ * Generate narration using Google Gemini
+ */
+async function generateWithGemini(systemPrompt, userPrompt, position) {
+	if (!genAI) {
+		throw new Error('Google AI API key not configured');
+	}
+
+	// Combine system and user prompts for Gemini
+	const combinedPrompt = `${systemPrompt}\n\n${userPrompt}`;
+	// Increase token limits for longer, more detailed narrations
+	const maxTokens = position === 'intro' || position === 'outro' ? 300 : 250;
+
+	// Use Gemini 2.0 Flash - doesn't have thinking tokens that eat up the output budget
+	const response = await genAI.models.generateContent({
+		model: 'gemini-2.0-flash-exp',
+		contents: combinedPrompt,
+		config: {
+			temperature: 0.8,
+			maxOutputTokens: maxTokens,
+			topP: 1.0
+		}
+	});
+
+	// The @google/genai package should provide response.text directly
+	return response.text?.trim();
 }
 
 /**
@@ -220,29 +272,30 @@ export async function POST({ request }) {
 
 Your narration should:
 - Welcome the listener and set an excited, adventurous tone
-- Mention current weather, time of day (morning/afternoon/evening/night), and driving conditions if available
-- Give a brief overview of the journey ahead
-- Share 1-2 interesting facts about the starting location
+- Share 2-3 interesting facts about the starting location - its history, culture, or significance
+- Give a brief overview of the journey ahead and what makes it special
+- Create anticipation for the trip through rich storytelling
 - Keep it conversational and engaging (like NPR's 'This American Life' or travel podcasts)
-- Length: 20-30 seconds spoken (70-120 words)
-- Use present tense, second person ("you're starting...")`;
+- Length: 30-40 seconds spoken (100-140 words)
+- Use present tense, second person ("you're starting...")
+- Weather and time are background details - focus on the PLACE`;
 
-			userPrompt = `Create an intro narration for a road trip starting in ${name}.
+			userPrompt = `Create an engaging intro narration for a road trip starting in ${name}.
 
 LOCATION CONTEXT:
 ${locationContext.join('\n')}
 
-${weatherContext}
-
-${timeContext}
-
 ${driveContext}
 
+Time context: ${timeContext}
+
 GUIDELINES:
-- Disambiguate location (e.g., "Broadway in Everett, Washington" not just "Broadway")
-- Mention weather if significant (great driving weather, rain ahead, etc.)
-- Set excitement for the journey
-- If ${name} itself isn't interesting, talk about the broader area (neighborhood, city, or region)`;
+- Start with what makes the STARTING LOCATION interesting - its history, culture, what it's known for
+- Disambiguate location clearly (e.g., "Broadway in Everett, Washington" not just "Broadway")
+- Build excitement about the journey itself - where you're going and why it's special
+- If ${name} itself isn't notable, talk about the broader area (neighborhood, city, or region)
+- Weather is optional - only mention if it truly enhances the narrative
+- Focus on STORYTELLING about the place and journey, not just logistics`;
 
 		} else if (position === 'outro') {
 			// Outro narration - destination preview
@@ -250,100 +303,92 @@ GUIDELINES:
 
 Your narration should:
 - Build anticipation for arrival at THE SPECIFIC DESTINATION
-- Share interesting facts about the destination city/location
-- Mention what makes this place special or worth visiting
-- Provide helpful context (weather, time of arrival, local tips if relevant)
-- End on a warm, welcoming note
-- Length: 20-30 seconds spoken (70-120 words)
-- Use present tense, second person ("you're approaching...")`;
+- Share 2-3 fascinating facts about what makes this place special - its history, culture, attractions
+- Focus on what awaits the listener - what they'll experience, what makes it worth visiting
+- Create a sense of arrival and welcome to this community
+- End on a warm, inviting note that makes them excited to explore
+- Length: 30-40 seconds spoken (100-140 words)
+- Use present tense, second person ("you're approaching...")
+- Weather and logistics are secondary - focus on the DESTINATION itself`;
 
 			const destinationName = context.destinationName || name;
-			userPrompt = `Create an outro narration for arrival at: ${destinationName}
+			userPrompt = `Create an engaging outro narration for arrival at: ${destinationName}
 
-You are now approaching the final destination (check the "Time to Destination" above for remaining time). Focus on THIS SPECIFIC DESTINATION, not any towns along the way.
+You are approaching the final destination. Focus on THIS SPECIFIC DESTINATION and what makes it special.
 
 LOCATION CONTEXT:
 ${locationContext.join('\n')}
 
-${weatherContext}
-
-${timeContext}
-
 ${driveContext}
 
+Arrival timing: ${timeContext}
+
 GUIDELINES:
-- CRITICAL: Focus on the actual destination (${destinationName}), not intermediate locations
-- CRITICAL: Use the "Time to Destination" shown above - you are approaching NOW (in minutes), not starting the trip
-- Build excitement about imminent arrival at THIS specific place
-- Share what makes the destination interesting
-- Mention weather if it affects the visit
-- Make it clear you're arriving at the final destination VERY SOON (in the next few minutes)`;
+- CRITICAL: Focus on the actual destination (${destinationName}) - its character, history, what makes it unique
+- Build excitement about what AWAITS them at this specific place
+- Share what the destination is KNOWN FOR - attractions, culture, community character
+- Create a welcoming sense of place - why they'll enjoy being here
+- Make it clear you're arriving VERY SOON (in the next few minutes)
+- Weather is optional - only mention if relevant to the visit experience
+- Tell them WHY this destination is worth the journey`;
 
 		} else {
 			// Middle narration - points of interest along the route
 			systemPrompt = `You are a knowledgeable travel podcast host narrating points of interest during a road trip.
 
 Your narration should:
-- Share fascinating historical, cultural, or geographical facts about where the listener CURRENTLY IS
-- Base your narration on the COORDINATES provided, not just the name
-- Adapt scope based on what's interesting: if the specific location isn't notable, expand to the neighborhood, city, region, or even state
-- For highways: provide broader regional context or interesting facts about the area
-- For local roads: focus on specific landmarks or local history
-- Be conversational and engaging
-- Length: 15-25 seconds spoken (50-100 words)
-- Use present tense, second person ("you're passing...")`;
+- Dive deep into the HISTORICAL, CULTURAL, and COMMUNITY significance of the location
+- Use Wikipedia data and enrichment facts as your PRIMARY source - make this the heart of your narration
+- Tell compelling stories about what makes this place important to its residents and history
+- Share fascinating details from the Wikipedia extract - specific dates, events, people, or cultural facts
+- Mention notable nearby landmarks and what they represent to the community
+- Create a sense of place through rich historical and cultural context
+- Length: 30-40 seconds spoken (100-150 words)
+- Use present tense, second person ("you're passing through...")
+- Be conversational and engaging like a well-researched documentary`;
 
-			userPrompt = `Create narration for the current location along this route.
+			userPrompt = `Create rich, detailed narration for the current location along this route.
 
-LOCATION CONTEXT (USE THESE COORDINATES):
+LOCATION CONTEXT:
 ${locationContext.join('\n')}
-
-${weatherContext}
-
-${timeContext}
 
 ${driveContext}
 
 ${enrichmentContext}
 
 REFERENCE INFO:
-Location name from navigation: ${name}
+Location name: ${name}
 ${Object.entries(context)
 				.map(([key, value]) => `${key}: ${value}`)
 				.join('\n')}
 
-GUIDELINES:
-- CRITICAL: Use ONLY the facts provided in the REAL FACTS AND DATA section above
-- Do NOT make up or hallucinate any information
-- If Wikipedia data is provided, use specific facts from the extract
-- If nearby landmarks are listed, mention 1-2 of the most interesting ones
-- Focus on what makes this location unique and interesting
-- Make it feel like a curated podcast segment with real information
-- Mention weather only if it's relevant to the location or experience
-- Keep it factual but engaging - like a knowledgeable tour guide`;
+CRITICAL GUIDELINES:
+- PRIORITIZE Wikipedia content - use specific facts, dates, historical events from the extract
+- Tell the STORY of this place - why it matters, what it's known for, its role in the region
+- Focus on COMMUNITY SIGNIFICANCE - what does this place mean to people who live here?
+- If nearby landmarks are listed, weave 1-2 into your narrative with their significance
+- DO NOT make up facts - use ONLY information from the REAL FACTS AND DATA section above
+- Weather and time are secondary - only mention if truly relevant to the story
+- Make it feel like a Ken Burns documentary or well-researched travel show
+- Be specific and factual, but warm and engaging`;
 		}
 
-		// Call OpenAI API with appropriate token limits
-		const maxTokens = position === 'intro' || position === 'outro' ? 200 : 150;
+		// Determine which AI provider to use
+		const provider = body.aiProvider || AI_PROVIDER || 'openai';
 
-		const completion = await openai.chat.completions.create({
-			model: 'gpt-4o-mini',
-			messages: [
-				{ role: 'system', content: systemPrompt },
-				{ role: 'user', content: userPrompt }
-			],
-			max_tokens: maxTokens,
-			temperature: 0.8, // Slightly more creative for engaging narration
-			top_p: 1.0
-		});
+		let text;
 
-		const text = completion.choices[0]?.message?.content?.trim();
+		if (provider === 'gemini') {
+			text = await generateWithGemini(systemPrompt, userPrompt, position);
+		} else {
+			text = await generateWithOpenAI(systemPrompt, userPrompt, position);
+		}
 
 		if (!text) {
-			throw new Error('No text generated by OpenAI');
+			throw new Error('No text generated by AI');
 		}
 
-		return json({ text });
+		return json({ text, provider });
 	} catch (error) {
 		console.error('OpenAI API error:', error);
 

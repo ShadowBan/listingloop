@@ -73,14 +73,14 @@ export async function POST({ request }) {
 
 		// Construct the request
 		const ttsRequest = {
-			input: { text },
+			input: { text }, // Use plain text - simpler and more reliable than SSML
 			voice: {
 				languageCode: 'en-US',
 				name: voiceName
 			},
 			audioConfig: {
 				audioEncoding: 'MP3',
-				speakingRate: speaking_rate || 1.0,
+				speakingRate: speaking_rate || 0.85, // Slower for better pacing and natural pauses
 				pitch: 0.0,
 				volumeGainDb: 0.0
 			}
