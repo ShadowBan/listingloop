@@ -7,6 +7,20 @@
 import { json } from '@sveltejs/kit';
 import { GOOGLE_MAPS_API_KEY } from '$env/static/private';
 import { decodePolyline, buildDistanceTable } from '$lib/geo.js';
+import {
+	GoogleMapsClient,
+	generateNarration,
+	generateAudio,
+	createErrorResponse,
+	ApiError,
+	createEnrichmentService
+} from '$lib/api/index.js';
+
+// Initialize Google Maps client
+const mapsClient = new GoogleMapsClient(GOOGLE_MAPS_API_KEY);
+
+// Initialize enrichment service (combines Wikipedia + Google Places)
+const enrichmentService = createEnrichmentService(GOOGLE_MAPS_API_KEY);
 
 /**
  * Generate a complete Drive Pack with route and pre-generated audio
@@ -19,54 +33,17 @@ export async function POST({ request, fetch }) {
 
 		// FR-003: Validate both origin and destination are provided
 		if (!origin || !destination) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: 'origin and destination are required'
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				'origin and destination are required',
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
-		// FR-005: Retrieve driving route from Google Directions API
-		const directionsUrl = new URL('https://maps.googleapis.com/maps/api/directions/json');
-		directionsUrl.searchParams.set('origin', origin);
-		directionsUrl.searchParams.set('destination', destination);
-		directionsUrl.searchParams.set('mode', 'driving');
-		directionsUrl.searchParams.set('key', GOOGLE_MAPS_API_KEY);
-
-		const directionsResponse = await fetch(directionsUrl.toString());
-		const directionsData = await directionsResponse.json();
-
-		// FR-035, FR-036: Handle API failures
-		if (directionsData.status !== 'OK') {
-			// Handle specific error cases
-			if (directionsData.status === 'ZERO_RESULTS' || directionsData.status === 'NOT_FOUND') {
-				return json(
-					{
-						error: {
-							code: 'ROUTE_NOT_FOUND',
-							message: 'No route found between these locations',
-							details: directionsData.status
-						}
-					},
-					{ status: 404 }
-				);
-			}
-
-			return json(
-				{
-					error: {
-						code: 'ROUTE_SERVICE_ERROR',
-						message: 'Failed to retrieve route',
-						details: directionsData.status
-					}
-				},
-				{ status: 500 }
-			);
-		}
+		// FR-005: Retrieve driving route from Google Directions API using adapter
+		const directionsData = await mapsClient.getDirections(origin, destination);
 
 		const route = directionsData.routes[0];
 		const leg = route.legs[0];
@@ -94,7 +71,7 @@ export async function POST({ request, fetch }) {
 		const distanceTable = buildDistanceTable(points);
 
 		// FR-006: Callout selection algorithm (T030)
-		const calloutCandidates = await selectCalloutLocations(leg, distanceTable, fetch);
+		const calloutCandidates = await selectCalloutLocations(leg, distanceTable);
 
 		// FR-007, FR-008: Generate narration and audio for each callout (T031)
 		// FR-038: Graceful degradation - continue even if some callouts fail (T033)
@@ -111,7 +88,7 @@ export async function POST({ request, fetch }) {
 		for (const candidate of calloutCandidates) {
 			try {
 				// Include drive ID in callout ID to prevent cache collisions between drives
-			const calloutId = `${driveId}_callout_${calloutIndex}`;
+				const calloutId = `${driveId}_callout_${calloutIndex}`;
 
 				// Determine position in narrative (intro, middle, outro)
 				let position = 'middle';
@@ -121,11 +98,16 @@ export async function POST({ request, fetch }) {
 					position = 'outro';
 				}
 
-				// Generate narration text with rich context
-				const narrateResponse = await fetch('http://localhost:5173/api/narrate', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
+				// Optional: Enrich location with Wikipedia + Google Places data
+				// Uncomment to enable enrichment (adds ~2-3 seconds per callout)
+				// const enrichment = await enrichmentService.smartEnrich(
+				// 	candidate.name,
+				// 	candidate.location
+				// );
+
+				// Generate narration text with rich context using adapter
+				const { text } = await generateNarration(
+					{
 						kind: candidate.kind,
 						name: candidate.name,
 						context: {
@@ -133,6 +115,7 @@ export async function POST({ request, fetch }) {
 							fullAddress: candidate.fullAddress
 						},
 						location: candidate.location || {},
+						// enrichment, // Uncomment if using enrichment above
 						driveInfo: {
 							origin: leg.start_address,
 							destination: leg.end_address,
@@ -142,35 +125,13 @@ export async function POST({ request, fetch }) {
 							estimatedDuration: estimatedDurationSeconds
 						},
 						position,
-						aiProvider: aiProvider || 'gemini' // Pass through AI provider selection
-					})
-				});
+						aiProvider: aiProvider || 'gemini'
+					},
+					request
+				);
 
-				if (!narrateResponse.ok) {
-					const errorData = await narrateResponse.json().catch(() => ({}));
-					console.error(`Failed to generate narration for ${candidate.name}:`, narrateResponse.status, errorData);
-					continue; // FR-038: Skip this callout, continue with others
-				}
-
-				const { text } = await narrateResponse.json();
-
-				// Generate audio from text
-				const voiceResponse = await fetch('http://localhost:5173/api/voice', {
-					method: 'POST',
-					headers: { 'Content-Type': 'application/json' },
-					body: JSON.stringify({
-						id: calloutId,
-						text
-					})
-				});
-
-				if (!voiceResponse.ok) {
-					const errorData = await voiceResponse.json().catch(() => ({}));
-					console.error(`Failed to generate audio for ${candidate.name}:`, voiceResponse.status, errorData);
-					continue; // FR-038: Skip this callout, continue with others
-				}
-
-				const { audioUrl } = await voiceResponse.json();
+				// Generate audio from text using adapter
+				const { audioUrl } = await generateAudio({ id: calloutId, text }, request);
 
 				// Add completed callout
 				callouts.push({
@@ -186,7 +147,16 @@ export async function POST({ request, fetch }) {
 				calloutIndex++;
 			} catch (error) {
 				// FR-038: Graceful degradation - log and continue
-				console.error(`Error generating callout for ${candidate.name}:`, error);
+				if (error instanceof ApiError) {
+					console.error(
+						`API error generating callout for ${candidate.name}:`,
+						error.code,
+						error.message
+					);
+				} else {
+					console.error(`Error generating callout for ${candidate.name}:`, error);
+				}
+				// Continue to next callout
 			}
 		}
 
@@ -209,50 +179,29 @@ export async function POST({ request, fetch }) {
 		console.error('Drive Pack generation error:', error);
 
 		// FR-035, FR-036: Clear error messages
-		return json(
-			{
-				error: {
-					code: 'DRIVE_GENERATION_ERROR',
-					message: 'Failed to generate drive pack',
-					details: error.message
-				}
-			},
-			{ status: 500 }
+		// Handle ApiError specially to preserve status codes
+		if (error instanceof ApiError) {
+			const errorResponse = createErrorResponse(error.code, error.message, error.details, error.status);
+			return json(errorResponse.error, { status: errorResponse.status });
+		}
+
+		// Generic error
+		const errorResponse = createErrorResponse(
+			'DRIVE_GENERATION_ERROR',
+			'Failed to generate drive pack',
+			error.message,
+			500
 		);
+		return json(errorResponse.error, { status: errorResponse.status });
 	}
 }
 
 /**
  * Reverse geocode a lat/lng to get the locality (city/town)
+ * Now uses Google Maps adapter
  */
-async function reverseGeocode(lat, lng, fetch) {
-	try {
-		const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${lat},${lng}&key=${GOOGLE_MAPS_API_KEY}`;
-		const response = await fetch(url);
-		if (!response.ok) return null;
-
-		const data = await response.json();
-		if (data.status !== 'OK' || !data.results || data.results.length === 0) {
-			return null;
-		}
-
-		// Extract locality (city/town) from address components
-		const result = data.results[0];
-		for (const component of result.address_components) {
-			if (component.types.includes('locality')) {
-				return component.long_name;
-			}
-			// Fallback to sublocality (neighborhood)
-			if (component.types.includes('sublocality') || component.types.includes('sublocality_level_1')) {
-				return component.long_name;
-			}
-		}
-
-		return null;
-	} catch (error) {
-		console.warn('Reverse geocoding error:', error.message);
-		return null;
-	}
+async function reverseGeocode(lat, lng) {
+	return await mapsClient.getLocalityForCoordinates(lat, lng);
 }
 
 /**
@@ -267,10 +216,9 @@ async function reverseGeocode(lat, lng, fetch) {
  *
  * @param {Object} leg - Google Directions API leg object
  * @param {Array} distanceTable - Points with cumulative distances
- * @param {Function} fetch - Fetch function for API calls
  * @returns {Promise<Array>} Array of callout candidates
  */
-async function selectCalloutLocations(leg, distanceTable, fetch) {
+async function selectCalloutLocations(leg, distanceTable) {
 	const candidates = [];
 	const minSpacingMeters = 2000; // 2km minimum spacing
 	const seenLocalities = new Set();
@@ -311,7 +259,7 @@ async function selectCalloutLocations(leg, distanceTable, fetch) {
 		if (!point) continue;
 
 		// Actually reverse geocode this point to find the city/town
-		const localityAtPoint = await reverseGeocode(point.lat, point.lng, fetch);
+		const localityAtPoint = await reverseGeocode(point.lat, point.lng);
 
 		// Only add if it's a new unique locality
 		if (localityAtPoint && !seenLocalities.has(localityAtPoint.toLowerCase())) {

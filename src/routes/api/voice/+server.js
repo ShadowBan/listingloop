@@ -7,6 +7,7 @@
 import { json } from '@sveltejs/kit';
 import { TextToSpeechClient } from '@google-cloud/text-to-speech';
 import { GOOGLE_APPLICATION_CREDENTIALS } from '$env/static/private';
+import { createErrorResponse } from '$lib/api/index.js';
 
 // In-memory cache for audio files
 // Map<calloutId, Buffer>
@@ -28,43 +29,37 @@ export async function POST({ request }) {
 
 		// Validate required fields
 		if (!id || !text) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: 'id and text are required'
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				'id and text are required',
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
 		// Validate id pattern (accepts both old and new format for compatibility)
 		// Old format: callout_0
 		// New format: drive_1762066520562_callout_0
 		if (!id.match(/^(drive_\d+_)?callout_\d+$/)) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: 'id must match pattern: callout_<number> or drive_<id>_callout_<number>'
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				'id must match pattern: callout_<number> or drive_<id>_callout_<number>',
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
 		// Validate text length
 		if (text.length > 5000) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: 'text must not exceed 5000 characters'
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				'text must not exceed 5000 characters',
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
 		// Use Journey-D voice (one of Google's best natural voices)
@@ -106,16 +101,13 @@ export async function POST({ request }) {
 	} catch (error) {
 		console.error('Google Cloud TTS error:', error);
 
-		return json(
-			{
-				error: {
-					code: 'TTS_SERVICE_ERROR',
-					message: 'Failed to generate audio',
-					details: error.message
-				}
-			},
-			{ status: 500 }
+		const errorResponse = createErrorResponse(
+			'TTS_SERVICE_ERROR',
+			'Failed to generate audio',
+			error.message,
+			500
 		);
+		return json(errorResponse.error, { status: errorResponse.status });
 	}
 }
 
@@ -128,30 +120,26 @@ export async function GET({ url }) {
 
 	// Validate id parameter
 	if (!id) {
-		return json(
-			{
-				error: {
-					code: 'AUDIO_NOT_FOUND',
-					message: 'Audio file not found or session expired'
-				}
-			},
-			{ status: 404 }
+		const errorResponse = createErrorResponse(
+			'AUDIO_NOT_FOUND',
+			'Audio file not found or session expired',
+			null,
+			404
 		);
+		return json(errorResponse.error, { status: errorResponse.status });
 	}
 
 	// Retrieve from cache
 	const audioBuffer = audioCache.get(id);
 
 	if (!audioBuffer) {
-		return json(
-			{
-				error: {
-					code: 'AUDIO_NOT_FOUND',
-					message: 'Audio file not found or session expired'
-				}
-			},
-			{ status: 404 }
+		const errorResponse = createErrorResponse(
+			'AUDIO_NOT_FOUND',
+			'Audio file not found or session expired',
+			null,
+			404
 		);
+		return json(errorResponse.error, { status: errorResponse.status });
 	}
 
 	// Stream audio with proper headers

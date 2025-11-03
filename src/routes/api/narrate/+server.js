@@ -11,6 +11,7 @@ import { json } from '@sveltejs/kit';
 import OpenAI from 'openai';
 import { GoogleGenAI } from '@google/genai';
 import { OPENAI_API_KEY, OPENWEATHER_API_KEY, GOOGLE_AI_API_KEY, AI_PROVIDER } from '$env/static/private';
+import { OpenWeatherClient, createErrorResponse } from '$lib/api/index.js';
 
 const openai = new OpenAI({
 	apiKey: OPENAI_API_KEY
@@ -18,57 +19,23 @@ const openai = new OpenAI({
 
 const genAI = GOOGLE_AI_API_KEY ? new GoogleGenAI({ apiKey: GOOGLE_AI_API_KEY }) : null;
 
+// Initialize OpenWeather client (optional - graceful degradation if not configured)
+const weatherClient = new OpenWeatherClient(OPENWEATHER_API_KEY);
+
 /**
  * Fetch current weather for a location
+ * Now uses OpenWeather adapter
  */
 async function fetchWeather(lat, lng) {
-	if (!OPENWEATHER_API_KEY) {
-		return null; // Weather is optional
-	}
-
-	try {
-		const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&appid=${OPENWEATHER_API_KEY}&units=imperial`;
-		const response = await fetch(url);
-		if (!response.ok) return null;
-
-		const data = await response.json();
-		return {
-			temp: Math.round(data.main.temp),
-			description: data.weather[0].description,
-			conditions: data.weather[0].main // Clear, Clouds, Rain, etc.
-		};
-	} catch (error) {
-		console.warn('Weather API error:', error.message);
-		return null;
-	}
+	return await weatherClient.getCurrentWeather(lat, lng);
 }
 
 /**
  * Get reverse geocode information for better location context
+ * Now uses OpenWeather adapter
  */
 async function fetchLocationDetails(lat, lng) {
-	if (!OPENWEATHER_API_KEY) {
-		return null;
-	}
-
-	try {
-		const url = `https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lng}&limit=1&appid=${OPENWEATHER_API_KEY}`;
-		const response = await fetch(url);
-		if (!response.ok) return null;
-
-		const data = await response.json();
-		if (data.length === 0) return null;
-
-		const location = data[0];
-		return {
-			city: location.name,
-			state: location.state,
-			country: location.country
-		};
-	} catch (error) {
-		console.warn('Geocoding API error:', error.message);
-		return null;
-	}
+	return await weatherClient.reverseGeocode(lat, lng);
 }
 
 /**
@@ -139,29 +106,25 @@ export async function POST({ request }) {
 
 		// Validate required fields
 		if (!kind || !name) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: 'kind and name are required'
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				'kind and name are required',
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
 		// Validate kind is one of the allowed values
 		const validKinds = ['city-entry', 'poi', 'destination', 'landmark'];
 		if (!validKinds.includes(kind)) {
-			return json(
-				{
-					error: {
-						code: 'INVALID_INPUT',
-						message: `kind must be one of: ${validKinds.join(', ')}`
-					}
-				},
-				{ status: 400 }
+			const errorResponse = createErrorResponse(
+				'INVALID_INPUT',
+				`kind must be one of: ${validKinds.join(', ')}`,
+				null,
+				400
 			);
+			return json(errorResponse.error, { status: errorResponse.status });
 		}
 
 		// Fetch weather and location details if coordinates provided
@@ -390,32 +353,15 @@ CRITICAL GUIDELINES:
 
 		return json({ text, provider });
 	} catch (error) {
-		console.error('OpenAI API error:', error);
+		console.error('AI API error:', error);
 
-		// Check if it's an OpenAI API error
-		if (error.status) {
-			return json(
-				{
-					error: {
-						code: 'AI_SERVICE_ERROR',
-						message: 'Failed to generate narration text',
-						details: error.message
-					}
-				},
-				{ status: 500 }
-			);
-		}
-
-		// Generic error
-		return json(
-			{
-				error: {
-					code: 'AI_SERVICE_ERROR',
-					message: 'Failed to generate narration text',
-					details: error.message
-				}
-			},
-			{ status: 500 }
+		// Use createErrorResponse helper for consistent error formatting
+		const errorResponse = createErrorResponse(
+			'AI_SERVICE_ERROR',
+			'Failed to generate narration text',
+			error.message,
+			500
 		);
+		return json(errorResponse.error, { status: errorResponse.status });
 	}
 }
