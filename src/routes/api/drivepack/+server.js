@@ -329,19 +329,33 @@ function findLocalityNearOffset(steps, targetOffset) {
 
 /**
  * Extract locality/city name from a formatted address
+ * Example: "123 Main St, Bothell, WA 98011, USA" → "Bothell"
  * Example: "Bothell, WA 98011, USA" → "Bothell"
  */
 function extractLocality(address) {
 	if (!address) return null;
 
-	// Simple extraction: first part before comma
-	const parts = address.split(',');
-	if (parts.length > 0) {
-		const locality = parts[0].trim();
-		// Filter out numeric addresses (street numbers)
-		if (!/^\d+/.test(locality)) {
-			return locality;
-		}
+	const parts = address.split(',').map(p => p.trim());
+
+	// Try to find the city name (usually first non-numeric part)
+	for (const part of parts) {
+		// Skip empty parts
+		if (!part) continue;
+
+		// Skip parts that start with numbers (street addresses)
+		if (/^\d+/.test(part)) continue;
+
+		// Skip state codes (2 letter abbreviations)
+		if (/^[A-Z]{2}$/.test(part)) continue;
+
+		// Skip zip codes (5 digits or 5+4 format)
+		if (/^\d{5}(-\d{4})?$/.test(part)) continue;
+
+		// Skip country names (USA, United States, etc.)
+		if (/^(USA|United States|US)$/i.test(part)) continue;
+
+		// This should be the city/locality
+		return part;
 	}
 
 	return null;

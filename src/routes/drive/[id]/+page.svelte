@@ -1,7 +1,7 @@
 <script>
 	import { onMount, onDestroy } from 'svelte';
 	import { page } from '$app/stores';
-	import { initializeMap, renderPolyline, createPositionMarker } from '$lib/googleMap.js';
+	import { initializeMap, renderPolyline, createPositionMarker, createCalloutMarkers, createRouteEndpointMarkers } from '$lib/googleMap.js';
 	import { createAudioPlayer } from '$lib/audioPlayer.js';
 	import { createTriggerEngine } from '$lib/triggerEngine.js';
 	import { projectToRoute, buildDistanceTable, decodePolyline } from '$lib/geo.js';
@@ -13,6 +13,7 @@
 	let mapElement;
 	let map;
 	let positionMarker;
+	let calloutMarkers = [];
 	let watchId;
 
 	// Audio system
@@ -118,6 +119,13 @@
 		map = initializeMap(mapElement, { zoom: 13 });
 		renderPolyline(map, drivePack.polyline);
 		positionMarker = createPositionMarker(map);
+
+		// Create start (green) and end (red) markers for the route
+		createRouteEndpointMarkers(map, drivePack.polyline);
+
+		// Create markers for all callout locations (all blue)
+		calloutMarkers = createCalloutMarkers(map, drivePack.callouts);
+		console.log(`🎯 Created ${calloutMarkers.length} callout markers on map`);
 
 		if (drivePack.steps && drivePack.steps.length > 0) {
 			currentStep = drivePack.steps[0];
@@ -299,6 +307,8 @@
 		const introCallout = triggerEngine.onPosition(0);
 		if (introCallout && audioPlayer) {
 			console.log('🎬 Starting with intro callout:', introCallout.id);
+			// Mark that simulation should be paused for this intro
+			simulationPausedForAudio = true;
 			audioPlayer.play(introCallout).catch(error => {
 				console.error('Failed to play intro callout:', error);
 			});
@@ -314,38 +324,44 @@
 		// At 4x: skip 3 points (fast demo mode)
 		const skipPoints = Math.max(1, simulationSpeed);
 
-		simulationInterval = setInterval(() => {
-			if (simulationIndex >= distanceTable.length) {
-				stopSimulation();
-				return;
-			}
+		// Only start the interval if intro isn't playing
+		// If intro is playing, resumeSimulation() will be called when it ends
+		if (!simulationPausedForAudio) {
+			simulationInterval = setInterval(() => {
+				if (simulationIndex >= distanceTable.length) {
+					stopSimulation();
+					return;
+				}
 
-			const point = distanceTable[simulationIndex];
-			const currentOffset = point.distFromStartM;
+				const point = distanceTable[simulationIndex];
+				const currentOffset = point.distFromStartM;
 
-			// Log progress every ~1000m
-			if (Math.floor(currentOffset / 1000) !== Math.floor((distanceTable[simulationIndex - skipPoints]?.distFromStartM || 0) / 1000)) {
-				console.log(`🚗 Simulation progress: ${Math.round(currentOffset)}m / ${Math.round(totalDistance)}m`);
-			}
+				// Log progress every ~1000m
+				if (Math.floor(currentOffset / 1000) !== Math.floor((distanceTable[simulationIndex - skipPoints]?.distFromStartM || 0) / 1000)) {
+					console.log(`🚗 Simulation progress: ${Math.round(currentOffset)}m / ${Math.round(totalDistance)}m`);
+				}
 
-			// Simulate a GPS position
-			const simulatedPosition = {
-				coords: {
-					latitude: point.lat,
-					longitude: point.lng,
-					accuracy: 10,
-					altitude: null,
-					altitudeAccuracy: null,
-					heading: null,
-					speed: null
-				},
-				timestamp: Date.now()
-			};
+				// Simulate a GPS position
+				const simulatedPosition = {
+					coords: {
+						latitude: point.lat,
+						longitude: point.lng,
+						accuracy: 10,
+						altitude: null,
+						altitudeAccuracy: null,
+						heading: null,
+						speed: null
+					},
+					timestamp: Date.now()
+				};
 
-			handlePositionUpdate(simulatedPosition);
+				handlePositionUpdate(simulatedPosition);
 
-			simulationIndex += skipPoints;
-		}, intervalMs);
+				simulationIndex += skipPoints;
+			}, intervalMs);
+		} else {
+			console.log('⏸️ Simulation start delayed - waiting for intro to finish');
+		}
 	}
 
 	/**
