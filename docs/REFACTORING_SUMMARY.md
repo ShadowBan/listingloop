@@ -63,6 +63,11 @@ src/lib/api/
 ├── internal.js            # Internal SvelteKit API calls (narrate, voice, drivepack)
 ├── google-maps.js         # Google Maps Directions + Geocoding
 ├── openweather.js         # OpenWeather Current Weather + Geocoding
+├── wikipedia.js           # Wikipedia article search + enrichment
+├── google-places.js       # Google Places nearby search
+├── enrichment.js          # Combined Wikipedia + Places enrichment
+├── openai.js              # OpenAI GPT narration generation
+├── gemini.js              # Google Gemini narration generation
 └── index.js               # Convenience exports
 ```
 
@@ -210,6 +215,76 @@ const { weather, location } = await weatherClient.getWeatherAndLocation(lat, lng
 
 ---
 
+### 5. OpenAI Adapter (`src/lib/api/openai.js`)
+
+**Purpose:** AI narration generation using OpenAI GPT models
+
+**Class:** `OpenAIClient`
+
+**Methods:**
+```javascript
+const openaiClient = new OpenAIClient(apiKey);
+
+// Generate narration with custom options
+const text = await openaiClient.generateNarration(systemPrompt, userPrompt, {
+    model: 'gpt-4o-mini',
+    maxTokens: 250,
+    temperature: 0.8,
+    topP: 1.0
+});
+
+// Generate with position-based token limits (recommended)
+const introText = await openaiClient.generateNarrationWithPosition(
+    systemPrompt,
+    userPrompt,
+    'intro'  // 'intro', 'middle', or 'outro'
+);
+// Intro and outro get 300 tokens, middle gets 250
+```
+
+**Error Handling:**
+- Throws `ApiError` with standardized codes
+- Handles rate limits (429), auth errors (401), service errors (503)
+- Proper error context in `details` field
+
+---
+
+### 6. Gemini Adapter (`src/lib/api/gemini.js`)
+
+**Purpose:** AI narration generation using Google Gemini models
+
+**Class:** `GeminiClient`
+
+**Methods:**
+```javascript
+const geminiClient = new GeminiClient(apiKey);
+
+// Generate narration with custom options
+const text = await geminiClient.generateNarration(systemPrompt, userPrompt, {
+    model: 'gemini-2.0-flash-exp',
+    maxTokens: 250,
+    temperature: 0.8,
+    topP: 1.0
+});
+
+// Generate with position-based token limits (recommended)
+const outroText = await geminiClient.generateNarrationWithPosition(
+    systemPrompt,
+    userPrompt,
+    'outro'  // 'intro', 'middle', or 'outro'
+);
+// Intro and outro get 300 tokens, middle gets 250
+```
+
+**Error Handling:**
+- Throws `ApiError` with standardized codes
+- Handles rate limits, auth errors, service errors
+- Proper error context in `details` field
+
+**Note:** Gemini combines system and user prompts internally (no separate roles)
+
+---
+
 ## Refactored Endpoints
 
 ### `/api/drivepack/+server.js` (441 lines → 270 lines)
@@ -239,28 +314,41 @@ const { text } = await generateNarration({...}, request);
 
 ---
 
-### `/api/narrate/+server.js` (421 lines)
+### `/api/narrate/+server.js` (368 lines, reduced from 421)
 
 **Changes:**
 - ✅ Uses `OpenWeatherClient` for weather/location data
+- ✅ Uses `OpenAIClient` and `GeminiClient` for AI generation
 - ✅ Uses `createErrorResponse()` for all errors
 - ✅ Simplified weather and geocoding code (70 lines → 15 lines)
+- ✅ Removed 50+ lines of LLM generation code (now in adapters)
+- ✅ LLM logic now reusable across entire app
 
-**Before:**
+**Before (Direct SDK Usage):**
 ```javascript
-const url = `https://api.openweathermap.org/data/2.5/weather?lat=${lat}&lon=${lng}&appid=${key}&units=imperial`;
-const response = await fetch(url);
-const data = await response.json();
-return {
-    temp: Math.round(data.main.temp),
-    // ...manual extraction
-};
+// OpenAI generation
+const completion = await openai.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt }
+    ],
+    max_tokens: position === 'intro' ? 300 : 250,
+    temperature: 0.8,
+    top_p: 1.0
+});
+return completion.choices[0]?.message?.content?.trim();
 ```
 
-**After:**
+**After (Using Adapters):**
 ```javascript
-return await weatherClient.getCurrentWeather(lat, lng);
-// Handles: URL building, error recovery, data extraction
+// Clean, reusable adapter call
+const text = await openaiClient.generateNarrationWithPosition(
+    systemPrompt,
+    userPrompt,
+    position
+);
+// Handles: Token limits, error handling, response extraction
 ```
 
 ---

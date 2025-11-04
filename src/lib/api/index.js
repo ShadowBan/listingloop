@@ -15,3 +15,5 @@ export { OpenWeatherClient } from './openweather.js';
 export { WikipediaClient } from './wikipedia.js';
 export { GooglePlacesClient } from './google-places.js';
 export { EnrichmentService, createEnrichmentService } from './enrichment.js';
+export { OpenAIClient } from './openai.js';
+export { GeminiClient } from './gemini.js';

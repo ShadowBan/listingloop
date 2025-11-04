@@ -8,19 +8,13 @@
  */
 
 import { json } from '@sveltejs/kit';
-import OpenAI from 'openai';
-import { GoogleGenAI } from '@google/genai';
 import { OPENAI_API_KEY, OPENWEATHER_API_KEY, GOOGLE_AI_API_KEY, AI_PROVIDER } from '$env/static/private';
-import { OpenWeatherClient, createErrorResponse } from '$lib/api/index.js';
+import { OpenWeatherClient, OpenAIClient, GeminiClient, createErrorResponse } from '$lib/api/index.js';
 
-const openai = new OpenAI({
-	apiKey: OPENAI_API_KEY
-});
-
-const genAI = GOOGLE_AI_API_KEY ? new GoogleGenAI({ apiKey: GOOGLE_AI_API_KEY }) : null;
-
-// Initialize OpenWeather client (optional - graceful degradation if not configured)
+// Initialize API clients
 const weatherClient = new OpenWeatherClient(OPENWEATHER_API_KEY);
+const openaiClient = OPENAI_API_KEY ? new OpenAIClient(OPENAI_API_KEY) : null;
+const geminiClient = GOOGLE_AI_API_KEY ? new GeminiClient(GOOGLE_AI_API_KEY) : null;
 
 /**
  * Fetch current weather for a location
@@ -38,54 +32,6 @@ async function fetchLocationDetails(lat, lng) {
 	return await weatherClient.reverseGeocode(lat, lng);
 }
 
-/**
- * Generate narration using OpenAI
- */
-async function generateWithOpenAI(systemPrompt, userPrompt, position) {
-	// Increase token limits for longer, more detailed narrations
-	const maxTokens = position === 'intro' || position === 'outro' ? 300 : 250;
-
-	const completion = await openai.chat.completions.create({
-		model: 'gpt-4o-mini',
-		messages: [
-			{ role: 'system', content: systemPrompt },
-			{ role: 'user', content: userPrompt }
-		],
-		max_tokens: maxTokens,
-		temperature: 0.8,
-		top_p: 1.0
-	});
-
-	return completion.choices[0]?.message?.content?.trim();
-}
-
-/**
- * Generate narration using Google Gemini
- */
-async function generateWithGemini(systemPrompt, userPrompt, position) {
-	if (!genAI) {
-		throw new Error('Google AI API key not configured');
-	}
-
-	// Combine system and user prompts for Gemini
-	const combinedPrompt = `${systemPrompt}\n\n${userPrompt}`;
-	// Increase token limits for longer, more detailed narrations
-	const maxTokens = position === 'intro' || position === 'outro' ? 300 : 250;
-
-	// Use Gemini 2.0 Flash - doesn't have thinking tokens that eat up the output budget
-	const response = await genAI.models.generateContent({
-		model: 'gemini-2.0-flash-exp',
-		contents: combinedPrompt,
-		config: {
-			temperature: 0.8,
-			maxOutputTokens: maxTokens,
-			topP: 1.0
-		}
-	});
-
-	// The @google/genai package should provide response.text directly
-	return response.text?.trim();
-}
 
 /**
  * Generate narration text for a location
@@ -342,9 +288,27 @@ CRITICAL GUIDELINES:
 		let text;
 
 		if (provider === 'gemini') {
-			text = await generateWithGemini(systemPrompt, userPrompt, position);
+			if (!geminiClient) {
+				const errorResponse = createErrorResponse(
+					'AI_NOT_CONFIGURED',
+					'Google AI API key not configured',
+					{ provider: 'gemini' },
+					503
+				);
+				return json(errorResponse.error, { status: errorResponse.status });
+			}
+			text = await geminiClient.generateNarrationWithPosition(systemPrompt, userPrompt, position);
 		} else {
-			text = await generateWithOpenAI(systemPrompt, userPrompt, position);
+			if (!openaiClient) {
+				const errorResponse = createErrorResponse(
+					'AI_NOT_CONFIGURED',
+					'OpenAI API key not configured',
+					{ provider: 'openai' },
+					503
+				);
+				return json(errorResponse.error, { status: errorResponse.status });
+			}
+			text = await openaiClient.generateNarrationWithPosition(systemPrompt, userPrompt, position);
 		}
 
 		if (!text) {
