@@ -10,6 +10,7 @@
 import { json } from '@sveltejs/kit';
 import { OPENAI_API_KEY, OPENWEATHER_API_KEY, GOOGLE_AI_API_KEY, AI_PROVIDER } from '$env/static/private';
 import { OpenWeatherClient, OpenAIClient, GeminiClient, createErrorResponse } from '$lib/api/index.js';
+import { buildThemePromptSegments } from '$lib/themes.js';
 
 // Initialize API clients
 const weatherClient = new OpenWeatherClient(OPENWEATHER_API_KEY);
@@ -47,7 +48,8 @@ export async function POST({ request }) {
 			location = {},
 			enrichment = null, // Wikipedia and Google Places data
 			driveInfo = {},
-			position = 'middle' // 'intro', 'middle', or 'outro'
+			position = 'middle', // 'intro', 'middle', or 'outro'
+			themes = [] // User-selected themes
 		} = body;
 
 		// Validate required fields
@@ -145,13 +147,40 @@ export async function POST({ request }) {
 		}
 	}
 
-	// Build enrichment context from Wikipedia and Google Places
+	// Build enrichment context from Google Places and Wikipedia
 	let enrichmentContext = '';
 	if (enrichment && enrichment.enriched) {
 		enrichmentContext += '\n## REAL FACTS AND DATA:\n';
 
+		// PRIORITIZE: Theme-relevant places (restaurants, attractions, etc.)
+		if (enrichment.nearbyPlaces && enrichment.nearbyPlaces.length > 0) {
+			enrichmentContext += '\n=== LOCAL ESTABLISHMENTS & ATTRACTIONS ===\n';
+			enrichmentContext += 'These are REAL places you can mention by name:\n\n';
+			enrichment.nearbyPlaces.forEach((place, i) => {
+				enrichmentContext += (i + 1) + '. ' + place.name;
+				if (place.rating) {
+					enrichmentContext += ' (⭐ ' + place.rating;
+					if (place.userRatingsTotal) {
+						enrichmentContext += ' - ' + place.userRatingsTotal + ' reviews';
+					}
+					enrichmentContext += ')';
+				}
+				enrichmentContext += '\n';
+				if (place.vicinity) enrichmentContext += '   📍 ' + place.vicinity + '\n';
+				if (place.types && place.types.length > 0) {
+					const relevantTypes = place.types.filter(t => !t.includes('establishment')).slice(0, 3);
+					if (relevantTypes.length > 0) {
+						enrichmentContext += '   🏷️  ' + relevantTypes.join(', ') + '\n';
+					}
+				}
+				enrichmentContext += '\n';
+			});
+			enrichmentContext += 'IMPORTANT: Use these specific place names in your narration!\n';
+		}
+
+		// Wikipedia as supporting context (not primary)
 		if (enrichment.wikipedia) {
-			enrichmentContext += '\nWikipedia Summary:\n';
+			enrichmentContext += '\n=== Wikipedia Background ===\n';
 			enrichmentContext += 'Title: ' + enrichment.wikipedia.title + '\n';
 			if (enrichment.wikipedia.description) {
 				enrichmentContext += 'Description: ' + enrichment.wikipedia.description + '\n';
@@ -160,17 +189,24 @@ export async function POST({ request }) {
 				enrichmentContext += 'Extract: ' + enrichment.wikipedia.extract + '\n';
 			}
 		}
-
-		if (enrichment.nearbyPlaces && enrichment.nearbyPlaces.length > 0) {
-			enrichmentContext += '\nNearby Landmarks and Attractions:\n';
-			enrichment.nearbyPlaces.forEach((place, i) => {
-				enrichmentContext += (i + 1) + '. ' + place.name;
-				if (place.rating) enrichmentContext += ' (Rating: ' + place.rating + '⭐)';
-				enrichmentContext += '\n';
-				if (place.vicinity) enrichmentContext += '   Location: ' + place.vicinity + '\n';
-			});
-		}
 	}
+
+	// Add theme-specific enrichment data
+	if (enrichment && enrichment.themeSpecific && enrichment.themeSpecific.articles) {
+		enrichmentContext += '\n## THEME-SPECIFIC RESEARCH:\n';
+		enrichment.themeSpecific.articles.forEach((article, i) => {
+			if (article && article.title) {
+				enrichmentContext += `\n${i + 1}. ${article.title}\n`;
+				if (article.extract) {
+					enrichmentContext += `   ${article.extract}\n`;
+				}
+			}
+		});
+	}
+
+	// Build theme-specific prompt segments (composable)
+	const themeSegments = buildThemePromptSegments(themes);
+
 		// Construct podcast-style prompt based on position
 		let systemPrompt = '';
 		let userPrompt = '';
@@ -187,7 +223,13 @@ Your narration should:
 - Keep it conversational and engaging (like NPR's 'This American Life' or travel podcasts)
 - Length: 30-40 seconds spoken (100-140 words)
 - Use present tense, second person ("you're starting...")
-- Weather and time are background details - focus on the PLACE`;
+- Weather and time are background details - focus on the PLACE
+
+CRITICAL: Output ONLY the spoken narration text. DO NOT include:
+- Sound effects descriptions (e.g., "Sound of car starting")
+- Stage directions or parentheticals (e.g., "Music fades in", "pauses")
+- Any text in parentheses or asterisks
+- Any non-spoken audio cues`;
 
 			userPrompt = `Create an engaging intro narration for a road trip starting in ${name}.
 
@@ -196,10 +238,14 @@ ${locationContext.join('\n')}
 
 ${driveContext}
 
+${enrichmentContext}
+
 Time context: ${timeContext}
+${themeSegments}
 
 GUIDELINES:
 - Start with what makes the STARTING LOCATION interesting - its history, culture, what it's known for
+- If LOCAL ESTABLISHMENTS are listed, mention 1-2 by name to make it specific and personal
 - Disambiguate location clearly (e.g., "Broadway in Everett, Washington" not just "Broadway")
 - Build excitement about the journey itself - where you're going and why it's special
 - If ${name} itself isn't notable, talk about the broader area (neighborhood, city, or region)
@@ -218,7 +264,13 @@ Your narration should:
 - End on a warm, inviting note that makes them excited to explore
 - Length: 30-40 seconds spoken (100-140 words)
 - Use present tense, second person ("you're approaching...")
-- Weather and logistics are secondary - focus on the DESTINATION itself`;
+- Weather and logistics are secondary - focus on the DESTINATION itself
+
+CRITICAL: Output ONLY the spoken narration text. DO NOT include:
+- Sound effects descriptions (e.g., "Sound of car starting")
+- Stage directions or parentheticals (e.g., "Music fades in", "pauses")
+- Any text in parentheses or asterisks
+- Any non-spoken audio cues`;
 
 			const destinationName = context.destinationName || name;
 			userPrompt = `Create an engaging outro narration for arrival at: ${destinationName}
@@ -230,10 +282,14 @@ ${locationContext.join('\n')}
 
 ${driveContext}
 
+${enrichmentContext}
+
 Arrival timing: ${timeContext}
+${themeSegments}
 
 GUIDELINES:
 - CRITICAL: Focus on the actual destination (${destinationName}) - its character, history, what makes it unique
+- If LOCAL ESTABLISHMENTS are listed, mention 1-2 by name as recommendations for what to check out
 - Build excitement about what AWAITS them at this specific place
 - Share what the destination is KNOWN FOR - attractions, culture, community character
 - Create a welcoming sense of place - why they'll enjoy being here
@@ -254,7 +310,13 @@ Your narration should:
 - Create a sense of place through rich historical and cultural context
 - Length: 30-40 seconds spoken (100-150 words)
 - Use present tense, second person ("you're passing through...")
-- Be conversational and engaging like a well-researched documentary`;
+- Be conversational and engaging like a well-researched documentary
+
+CRITICAL: Output ONLY the spoken narration text. DO NOT include:
+- Sound effects descriptions (e.g., "Sound of car starting")
+- Stage directions or parentheticals (e.g., "Music fades in", "pauses")
+- Any text in parentheses or asterisks
+- Any non-spoken audio cues`;
 
 			userPrompt = `Create rich, detailed narration for the current location along this route.
 
@@ -264,6 +326,7 @@ ${locationContext.join('\n')}
 ${driveContext}
 
 ${enrichmentContext}
+${themeSegments}
 
 REFERENCE INFO:
 Location name: ${name}
@@ -272,13 +335,15 @@ ${Object.entries(context)
 				.join('\n')}
 
 CRITICAL GUIDELINES:
-- PRIORITIZE Wikipedia content - use specific facts, dates, historical events from the extract
+- PRIORITIZE LOCAL ESTABLISHMENTS - If restaurants, cafes, landmarks are listed, mention them BY NAME
+- Use specific place names from the "LOCAL ESTABLISHMENTS & ATTRACTIONS" section
+- Example: "you'll pass by [Restaurant Name], a local favorite" or "the area is home to [Attraction Name]"
+- Combine real places with Wikipedia facts for rich, specific narration
 - Tell the STORY of this place - why it matters, what it's known for, its role in the region
 - Focus on COMMUNITY SIGNIFICANCE - what does this place mean to people who live here?
-- If nearby landmarks are listed, weave 1-2 into your narrative with their significance
 - DO NOT make up facts - use ONLY information from the REAL FACTS AND DATA section above
 - Weather and time are secondary - only mention if truly relevant to the story
-- Make it feel like a Ken Burns documentary or well-researched travel show
+- Make it feel like a well-researched travel show with specific local recommendations
 - Be specific and factual, but warm and engaging`;
 		}
 

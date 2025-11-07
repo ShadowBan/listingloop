@@ -27,6 +27,7 @@ export class EnrichmentService {
 	 * @param {boolean} [options.includePlaces=true] - Fetch Google Places data
 	 * @param {number} [options.placesRadius=8000] - Radius for places search (meters)
 	 * @param {number} [options.placesLimit=5] - Max number of places
+	 * @param {Array<string>} [options.placeTypes] - Specific place types to search for (theme-based)
 	 * @returns {Promise<Object>} Enrichment data
 	 */
 	async enrichLocation(locationName, coordinates = null, options = {}) {
@@ -34,7 +35,8 @@ export class EnrichmentService {
 			includeWikipedia = true,
 			includePlaces = true,
 			placesRadius = 8000,
-			placesLimit = 5
+			placesLimit = 5,
+			placeTypes = []
 		} = options;
 
 		const enrichmentData = {
@@ -65,7 +67,8 @@ export class EnrichmentService {
 					this.placesClient
 						.getLocationEnrichment(coordinates.lat, coordinates.lng, {
 							radius: placesRadius,
-							limit: placesLimit
+							limit: placesLimit,
+							types: placeTypes.length > 0 ? placeTypes : undefined
 						})
 						.catch((error) => {
 							console.warn('Places enrichment failed:', error.message);

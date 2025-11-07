@@ -11,16 +11,19 @@
 Before you begin, ensure you have:
 
 1. **Node.js**: Version 18+ installed
+
    ```bash
    node --version  # Should be v18.0.0 or higher
    ```
 
 2. **npm or pnpm**: Package manager installed
+
    ```bash
    npm --version   # or pnpm --version
    ```
 
 3. **API Keys**: You'll need accounts and API keys for:
+
    - **Google Maps Platform**
      - Maps JavaScript API (for frontend)
      - Directions API (for backend)
@@ -47,6 +50,7 @@ pnpm install
 ```
 
 This will install:
+
 - SvelteKit
 - Tailwind CSS
 - Vitest
@@ -77,6 +81,7 @@ ELEVENLABS_VOICE_ID=21m00Tcm4TlvDq8ikWAM  # Rachel voice (or choose another)
 ```
 
 **Important Security Notes**:
+
 - NEVER commit `.env` to version control
 - Restrict your Google Maps API keys by HTTP referrer (frontend) and IP address (backend)
 - Set spending limits on all API services to avoid unexpected charges
@@ -84,6 +89,7 @@ ELEVENLABS_VOICE_ID=21m00Tcm4TlvDq8ikWAM  # Rachel voice (or choose another)
 ### 3. Configure Google Maps API Keys
 
 For the **frontend key** (`PUBLIC_GOOGLE_MAPS_API_KEY`):
+
 1. Go to Google Cloud Console → APIs & Services → Credentials
 2. Edit your API key
 3. Under "Application restrictions", select "HTTP referrers"
@@ -91,6 +97,7 @@ For the **frontend key** (`PUBLIC_GOOGLE_MAPS_API_KEY`):
 5. Add: `https://your-production-domain.com/*` (for production)
 
 For the **backend key** (`GOOGLE_MAPS_API_KEY`):
+
 1. Create a separate API key
 2. Under "Application restrictions", select "IP addresses"
 3. Add your server's IP address
@@ -99,6 +106,7 @@ For the **backend key** (`GOOGLE_MAPS_API_KEY`):
 ### 4. Enable Required Google Maps APIs
 
 In Google Cloud Console, enable these APIs:
+
 - Maps JavaScript API
 - Directions API
 - (Optional) Places API (for autocomplete in future iterations)
@@ -118,10 +126,12 @@ pnpm dev
 ```
 
 The app will be available at:
+
 - **Desktop**: http://localhost:5173
 - **Mobile**: http://YOUR_LOCAL_IP:5173 (e.g., http://192.168.1.100:5173)
 
 To access from your phone:
+
 1. Ensure your phone and computer are on the same Wi-Fi network
 2. Find your computer's local IP address:
    ```bash
@@ -154,6 +164,7 @@ npm run test:watch
 ```
 
 Tests are located in `tests/unit/`:
+
 - `geo.test.js` - Polyline decoding, distance calculations
 - `triggerEngine.test.js` - Audio trigger logic
 
@@ -170,16 +181,19 @@ Tests API endpoints with mocked external services.
 Use the test scenarios from `spec.md`:
 
 **Test Route 1: Short Local Drive**
+
 - Origin: `Bothell, WA`
 - Destination: `Lake Forest Park, WA`
 - Expected: 2-4 callouts, ~10 minute drive
 
 **Test Route 2: Longer Drive**
+
 - Origin: `Seattle, WA`
 - Destination: `Bellingham, WA`
 - Expected: 5-8 callouts, ~90 minute drive
 
 **Test Edge Cases**:
+
 1. Deny location permission → Should show clear error message
 2. Enter invalid location → Should show error and allow retry
 3. Close tab mid-drive → Drive Pack should be lost (ephemeral)
@@ -191,7 +205,7 @@ Use the test scenarios from `spec.md`:
 ## Project Structure
 
 ```
-roadtripping/
+roadtripper/
 ├── src/
 │   ├── routes/
 │   │   ├── +page.svelte              # Home: Enter origin/destination
@@ -227,6 +241,7 @@ roadtripping/
 5. Wait for loading indicator (10-45 seconds)
 
 **What happens**:
+
 - Backend calls Google Directions API for route
 - Selects 3-5 callout locations along the route
 - Generates narration text for each with OpenAI
@@ -241,6 +256,7 @@ roadtripping/
 4. Begin driving or simulate movement
 
 **What you'll see**:
+
 - Google Map with your route polyline
 - Your current position marker (blue dot)
 - Current turn-by-turn instruction at top
@@ -249,16 +265,19 @@ roadtripping/
 ### 3. During the Drive
 
 **Audio Triggering**:
+
 - Audio automatically plays when you enter a callout's trigger range (150m)
 - Minimum 60 seconds between callouts
 - No interruptions - current audio finishes before next triggers
 
 **Position Updates**:
+
 - Your position updates every 1-3 seconds
 - Instruction panel shows current navigation step
 - Map centers on your position
 
 **Controls**:
+
 - Play/Pause button to manually control audio
 - No other controls needed (auto-triggered)
 
@@ -269,6 +288,7 @@ roadtripping/
 ### "API key not valid" error
 
 **Solution**: Check that:
+
 1. `.env` file exists and has valid keys
 2. Google Maps API keys are properly restricted
 3. Required Google APIs are enabled in Cloud Console
@@ -277,6 +297,7 @@ roadtripping/
 ### Location permission denied
 
 **Solution**:
+
 - **Desktop**: Click the location icon in browser address bar → Allow
 - **Mobile**: Go to browser settings → Site permissions → Allow location
 - **iOS Safari**: Settings → Safari → Location → While Using the App
@@ -284,6 +305,7 @@ roadtripping/
 ### Audio doesn't play on iOS
 
 **Solution**:
+
 - iOS requires user gesture before audio can play
 - Ensure you click "Start Drive" button before beginning
 - This unlocks the audio context for automatic playback
@@ -291,11 +313,13 @@ roadtripping/
 ### Drive generation times out
 
 **Causes**:
+
 - Very long routes with many callouts
 - External API rate limits
 - Slow network connection
 
 **Solutions**:
+
 - Try a shorter route
 - Check API quota limits in respective consoles
 - Wait a few minutes and retry
@@ -309,11 +333,13 @@ roadtripping/
 ### Position marker doesn't move
 
 **Causes**:
+
 - Poor GPS signal (indoors, urban canyon)
 - Browser not updating position
 - Location permission revoked
 
 **Solutions**:
+
 - Move to area with clear sky view
 - Refresh page and re-grant location permission
 - Check browser console for geolocation errors
@@ -327,6 +353,7 @@ roadtripping/
 Use browser developer tools to simulate movement:
 
 **Chrome DevTools**:
+
 1. Open DevTools (F12)
 2. Press `Ctrl+Shift+P` (Windows) or `Cmd+Shift+P` (Mac)
 3. Type "sensors"
@@ -335,6 +362,7 @@ Use browser developer tools to simulate movement:
 6. Manually update lat/lng to simulate movement along your route
 
 **Firefox**:
+
 1. Open DevTools
 2. Press `Shift+F2` for command line
 3. Type `geo` and use presets or custom coordinates
@@ -345,13 +373,14 @@ Add logging to API endpoints:
 
 ```javascript
 // In +server.js
-console.log('Request:', await request.json());
-console.log('Response:', result);
+console.log("Request:", await request.json());
+console.log("Response:", result);
 ```
 
 ### Monitoring External API Costs
 
 Check usage in:
+
 - **Google Cloud Console**: APIs & Services → Dashboard
 - **OpenAI**: https://platform.openai.com/usage
 - **ElevenLabs**: Dashboard → Usage
@@ -362,13 +391,13 @@ Set up billing alerts to avoid unexpected charges.
 
 ## Environment Variables Reference
 
-| Variable | Purpose | Example | Required |
-|----------|---------|---------|----------|
-| `GOOGLE_MAPS_API_KEY` | Backend Directions API | `AIza...` | Yes |
-| `PUBLIC_GOOGLE_MAPS_API_KEY` | Frontend Maps JS API | `AIza...` | Yes |
-| `OPENAI_API_KEY` | Narration text generation | `sk-proj-...` | Yes |
-| `ELEVENLABS_API_KEY` | Text-to-speech | `abc123...` | Yes |
-| `ELEVENLABS_VOICE_ID` | Voice selection | `21m00Tcm...` | Yes |
+| Variable                     | Purpose                   | Example       | Required |
+| ---------------------------- | ------------------------- | ------------- | -------- |
+| `GOOGLE_MAPS_API_KEY`        | Backend Directions API    | `AIza...`     | Yes      |
+| `PUBLIC_GOOGLE_MAPS_API_KEY` | Frontend Maps JS API      | `AIza...`     | Yes      |
+| `OPENAI_API_KEY`             | Narration text generation | `sk-proj-...` | Yes      |
+| `ELEVENLABS_API_KEY`         | Text-to-speech            | `abc123...`   | Yes      |
+| `ELEVENLABS_VOICE_ID`        | Voice selection           | `21m00Tcm...` | Yes      |
 
 **Note**: `PUBLIC_*` variables are exposed to the client in SvelteKit.
 
@@ -379,15 +408,18 @@ Set up billing alerts to avoid unexpected charges.
 Once you have the app running:
 
 1. **Explore the codebase**:
+
    - Review `src/lib/geo.js` for geometric calculations
    - Study `src/lib/triggerEngine.js` for audio trigger logic
    - Examine API endpoints in `src/routes/api/`
 
 2. **Run tests**:
+
    - Execute unit tests: `npm run test`
    - Review test coverage: `npm run test:coverage`
 
 3. **Customize**:
+
    - Adjust callout trigger range in `data-model.md`
    - Modify narration tone in OpenAI prompts
    - Change minimum gap time between callouts

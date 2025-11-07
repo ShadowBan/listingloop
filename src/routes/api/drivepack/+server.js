@@ -9,15 +9,20 @@ import { GOOGLE_MAPS_API_KEY } from '$env/static/private';
 import { decodePolyline, buildDistanceTable } from '$lib/geo.js';
 import {
 	GoogleMapsClient,
+	GooglePlacesClient,
 	generateNarration,
 	generateAudio,
 	createErrorResponse,
 	ApiError,
 	createEnrichmentService
 } from '$lib/api/index.js';
+import { getThemePlaceTypes, getThemeEnrichment } from '$lib/themes.js';
 
 // Initialize Google Maps client
 const mapsClient = new GoogleMapsClient(GOOGLE_MAPS_API_KEY);
+
+// Initialize Google Places client
+const placesClient = new GooglePlacesClient(GOOGLE_MAPS_API_KEY);
 
 // Initialize enrichment service (combines Wikipedia + Google Places)
 const enrichmentService = createEnrichmentService(GOOGLE_MAPS_API_KEY);
@@ -29,7 +34,7 @@ const enrichmentService = createEnrichmentService(GOOGLE_MAPS_API_KEY);
 export async function POST({ request, fetch }) {
 	try {
 		const body = await request.json();
-		const { origin, destination, aiProvider } = body;
+		const { origin, destination, aiProvider, themes } = body;
 
 		// FR-003: Validate both origin and destination are provided
 		if (!origin || !destination) {
@@ -70,8 +75,16 @@ export async function POST({ request, fetch }) {
 		const points = decodePolyline(polyline);
 		const distanceTable = buildDistanceTable(points);
 
+		// Find theme-specific POIs if themes are selected
+		const themePOIs = themes && themes.length > 0
+			? await findThemePOIs(themes, distanceTable, leg.distance.value)
+			: [];
+
+		console.log(`🎨 Found ${themePOIs.length} theme-based POIs for themes: ${themes?.join(', ') || 'none'}`);
+
 		// FR-006: Callout selection algorithm (T030)
-		const calloutCandidates = await selectCalloutLocations(leg, distanceTable);
+		// Pass theme POIs to be merged with locality-based callouts
+		const calloutCandidates = await selectCalloutLocations(leg, distanceTable, themePOIs);
 
 		// FR-007, FR-008: Generate narration and audio for each callout (T031)
 		// FR-038: Graceful degradation - continue even if some callouts fail (T033)
@@ -98,12 +111,22 @@ export async function POST({ request, fetch }) {
 					position = 'outro';
 				}
 
-				// Optional: Enrich location with Wikipedia + Google Places data
-				// Uncomment to enable enrichment (adds ~2-3 seconds per callout)
-				// const enrichment = await enrichmentService.smartEnrich(
-				// 	candidate.name,
-				// 	candidate.location
-				// );
+				// Get theme-specific place types for targeted POI search
+				const placeTypes = getThemePlaceTypes(themes);
+
+				// Enrich location with theme-specific Wikipedia data + Google Places data
+				const [themeEnrichment, generalEnrichment] = await Promise.all([
+					getThemeEnrichment(themes, candidate.name),
+					enrichmentService.smartEnrich(candidate.name, candidate.location, {
+						placeTypes: placeTypes.length > 0 ? placeTypes : undefined
+					})
+				]);
+
+				// Combine enrichments
+				const enrichment = {
+					...generalEnrichment,
+					themeSpecific: themeEnrichment
+				};
 
 				// Generate narration text with rich context using adapter
 				const { text } = await generateNarration(
@@ -115,7 +138,7 @@ export async function POST({ request, fetch }) {
 							fullAddress: candidate.fullAddress
 						},
 						location: candidate.location || {},
-						// enrichment, // Uncomment if using enrichment above
+						enrichment, // Wikipedia and Google Places data
 						driveInfo: {
 							origin: leg.start_address,
 							destination: leg.end_address,
@@ -125,7 +148,8 @@ export async function POST({ request, fetch }) {
 							estimatedDuration: estimatedDurationSeconds
 						},
 						position,
-						aiProvider: aiProvider || 'gemini'
+						aiProvider: aiProvider || 'gemini',
+					themes: themes || []
 					},
 					request
 				);
@@ -205,20 +229,130 @@ async function reverseGeocode(lat, lng) {
 }
 
 /**
+ * Find theme-specific POIs along the route
+ * Searches for places matching selected themes using Google Places API
+ *
+ * @param {Array} themes - User-selected theme IDs (e.g., ['history', 'food'])
+ * @param {Array} distanceTable - Route points with distances
+ * @param {number} totalDistance - Total route distance in meters
+ * @returns {Promise<Array>} Array of theme-based POI candidates
+ */
+async function findThemePOIs(themes, distanceTable, totalDistance) {
+	if (!themes || themes.length === 0 || !distanceTable || distanceTable.length === 0) {
+		return [];
+	}
+
+	const themePOIs = [];
+	const seenPlaceIds = new Set(); // Avoid duplicate places
+	const minSpacingMeters = 3000; // 3km minimum spacing between theme POIs
+
+	// Get all Google Places types for selected themes using modular theme system
+	const placeTypes = getThemePlaceTypes(themes);
+	if (placeTypes.length === 0) return [];
+
+	// Sample points along the route (every 5km to search for POIs)
+	const searchInterval = 5000;
+	for (let offset = searchInterval; offset < totalDistance - 4000; offset += searchInterval) {
+		const point = findPointAtOffset(distanceTable, offset);
+		if (!point) continue;
+
+		// Search for nearby places matching theme types
+		try {
+			const nearbyPlaces = await placesClient.searchNearby(
+				point.lat,
+				point.lng,
+				2000, // Search within 2km radius
+				placeTypes[0] // Use first type (Google Places API limitation)
+			);
+
+			// Add top-rated, unique places
+			for (const place of nearbyPlaces.slice(0, 2)) { // Max 2 per search point
+				// Skip if we've already seen this place
+				if (seenPlaceIds.has(place.place_id)) continue;
+
+				// Skip low-rated places (unless no rating)
+				if (place.rating && place.rating < 3.5) continue;
+
+				// Calculate offset along route for this place
+				const placeOffset = findNearestOffsetToPoint(
+					distanceTable,
+					{ lat: place.geometry.location.lat, lng: place.geometry.location.lng }
+				);
+
+				// Check spacing from existing POIs
+				const tooClose = themePOIs.some(
+					poi => Math.abs(poi.offset_m - placeOffset) < minSpacingMeters
+				);
+				if (tooClose) continue;
+
+				themePOIs.push({
+					kind: 'poi',
+					name: place.name,
+					offset_m: placeOffset,
+					location: {
+						lat: place.geometry.location.lat,
+						lng: place.geometry.location.lng
+					},
+					fullAddress: place.vicinity || null,
+					context: {
+						note: `Theme-based POI (${place.types?.[0] || 'attraction'})`,
+						rating: place.rating,
+						user_ratings_total: place.user_ratings_total,
+						place_id: place.place_id
+					}
+				});
+
+				seenPlaceIds.add(place.place_id);
+			}
+		} catch (error) {
+			console.error(`Error searching for theme POIs near ${point.lat},${point.lng}:`, error);
+			// Continue to next search point
+		}
+	}
+
+	return themePOIs;
+}
+
+/**
+ * Find the nearest offset along the route for a given lat/lng point
+ */
+function findNearestOffsetToPoint(distanceTable, targetPoint) {
+	if (!distanceTable || distanceTable.length === 0) return 0;
+
+	let minDistance = Infinity;
+	let nearestOffset = 0;
+
+	for (const point of distanceTable) {
+		const distance = Math.sqrt(
+			Math.pow(point.lat - targetPoint.lat, 2) + Math.pow(point.lng - targetPoint.lng, 2)
+		);
+
+		if (distance < minDistance) {
+			minDistance = distance;
+			nearestOffset = point.distFromStartM;
+		}
+	}
+
+	return nearestOffset;
+}
+
+/**
  * FR-006: Callout selection algorithm
  * Identifies unique towns/neighborhoods along the route for audio narration
+ * Now also integrates theme-specific POIs when themes are selected
  *
  * Strategy:
  * - Intro: Start of journey (plays immediately)
- * - Middle: Each unique town/neighborhood along the route (sampled every 1.5km)
+ * - Middle: Mix of unique towns/neighborhoods + theme POIs
  * - Outro: 2 miles before destination
  * - Enforce minimum 2km spacing between callouts
  *
  * @param {Object} leg - Google Directions API leg object
  * @param {Array} distanceTable - Points with cumulative distances
+ * @param {Array} themePOIs - Theme-specific POIs from Google Places
  * @returns {Promise<Array>} Array of callout candidates
  */
-async function selectCalloutLocations(leg, distanceTable) {
+async function selectCalloutLocations(leg, distanceTable, themePOIs = []) {
 	const candidates = [];
 	const minSpacingMeters = 2000; // 2km minimum spacing
 	const seenLocalities = new Set();
@@ -295,7 +429,29 @@ async function selectCalloutLocations(leg, distanceTable) {
 		}
 	});
 
-	return candidates;
+	// 4. Merge theme POIs with locality-based callouts
+	// Combine and sort by offset
+	const allCandidates = [...candidates, ...themePOIs].sort((a, b) => a.offset_m - b.offset_m);
+
+	// Enforce spacing and remove duplicates that are too close
+	const finalCandidates = [];
+	let lastOffset = -Infinity;
+
+	for (const candidate of allCandidates) {
+		// Always keep intro (offset 0) and outro (last candidate)
+		const isIntro = candidate.offset_m === 0;
+		const isOutro = candidate.kind === 'destination';
+
+		if (isIntro || isOutro) {
+			finalCandidates.push(candidate);
+			lastOffset = candidate.offset_m;
+		} else if (candidate.offset_m - lastOffset >= minSpacingMeters) {
+			finalCandidates.push(candidate);
+			lastOffset = candidate.offset_m;
+		}
+	}
+
+	return finalCandidates;
 }
 
 /**

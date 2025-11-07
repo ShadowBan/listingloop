@@ -37,7 +37,7 @@ Version Rationale:
 ═══════════════════════════════════════════════════════════════════════════════
 -->
 
-# Roadtripping Project Constitution
+# roadtripper Project Constitution
 
 ## Core Principles
 

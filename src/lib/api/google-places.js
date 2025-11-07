@@ -228,16 +228,56 @@ export class GooglePlacesClient {
 	 * @param {Object} [options] - Options
 	 * @param {number} [options.radius=8000] - Search radius
 	 * @param {number} [options.limit=5] - Max attractions
+	 * @param {Array<string>} [options.types] - Specific place types to search for (theme-based)
 	 * @returns {Promise<Object>} Enrichment data
 	 */
 	async getLocationEnrichment(lat, lng, options = {}) {
 		try {
-			const nearbyPlaces = await this.getNearbyAttractions(lat, lng, options);
+			const { types } = options;
+
+			let nearbyPlaces;
+
+			// If specific types are provided (theme-based), search for those
+			if (types && types.length > 0) {
+				// Search for each type in parallel
+				const searchPromises = types.map(type =>
+					this.searchNearby(lat, lng, {
+						radius: options.radius || 8000,
+						type,
+						minRating: 3.5,
+						limit: 3
+					})
+				);
+
+				const results = await Promise.all(searchPromises);
+				const allPlaces = results.flat();
+
+				// Deduplicate by place_id
+				const uniquePlaces = new Map();
+				allPlaces.forEach((place) => {
+					if (!uniquePlaces.has(place.placeId)) {
+						uniquePlaces.set(place.placeId, place);
+					}
+				});
+
+				// Sort by rating and take top N
+				nearbyPlaces = Array.from(uniquePlaces.values())
+					.sort((a, b) => {
+						const ratingDiff = (b.rating || 0) - (a.rating || 0);
+						if (Math.abs(ratingDiff) > 0.1) return ratingDiff;
+						return (b.userRatingsTotal || 0) - (a.userRatingsTotal || 0);
+					})
+					.slice(0, options.limit || 5);
+			} else {
+				// Default: search for general attractions
+				nearbyPlaces = await this.getNearbyAttractions(lat, lng, options);
+			}
 
 			return {
 				nearbyPlaces: nearbyPlaces.map((place) => ({
 					name: place.name,
 					rating: place.rating,
+					userRatingsTotal: place.userRatingsTotal,
 					vicinity: place.vicinity,
 					types: place.types
 				}))

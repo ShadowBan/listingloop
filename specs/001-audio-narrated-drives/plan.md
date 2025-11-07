@@ -23,7 +23,7 @@ Build an MVP mobile web application that generates audio-narrated driving experi
 
 ## Constitution Check
 
-*GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
+_GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
 ### I. Code Quality Standards ✅
 
@@ -110,7 +110,7 @@ specs/[###-feature]/
 ### Source Code (repository root)
 
 ```text
-roadtripping/
+roadtripper/
 ├── src/
 │   ├── routes/
 │   │   ├── +page.svelte                    # Home page: origin/destination input
@@ -165,6 +165,7 @@ No constitutional violations requiring justification. All complexity is justifie
 **Deliverable**: [`research.md`](./research.md)
 
 **Key Findings**:
+
 - All technology choices validated (SvelteKit, Google Maps, OpenAI, ElevenLabs)
 - No "NEEDS CLARIFICATION" items - technical stack fully defined
 - Best practices documented for each technology
@@ -178,6 +179,7 @@ No constitutional violations requiring justification. All complexity is justifie
 ### ✅ Phase 1: Design & Contracts (COMPLETE)
 
 **Deliverables**:
+
 1. [`data-model.md`](./data-model.md) - Complete entity definitions
 2. [`contracts/`](./contracts/) - API contract specifications
    - `api-drivepack.json` - Drive Pack generation endpoint
@@ -188,6 +190,7 @@ No constitutional violations requiring justification. All complexity is justifie
 4. `CLAUDE.md` - Agent context updated with tech stack
 
 **Key Artifacts**:
+
 - **Data Model**: 8 core entities defined (Drive Pack, Route Step, Callout, User Position, etc.)
 - **API Contracts**: 3 endpoints fully specified with request/response schemas
 - **Project Structure**: SvelteKit monorepo structure defined
@@ -203,28 +206,33 @@ No constitutional violations requiring justification. All complexity is justifie
 Reviewing constitution compliance after Phase 1 design:
 
 **I. Code Quality Standards** ✅
+
 - ESLint configuration planned for JavaScript
 - Project structure supports SRP with clear module boundaries
 - Error handling patterns defined across all APIs
 
 **II. Test-Driven Development** ✅
+
 - Test strategy defined: unit tests for `geo.js` and `triggerEngine.js`
 - Integration tests for API endpoints planned
 - Specific test cases identified in research.md
 - Vitest configured, ready for TDD workflow
 
 **III. User Experience Consistency** ✅
+
 - Tailwind CSS design system selected
 - Mobile-first responsive patterns defined
 - Loading states, error recovery, and feedback mechanisms specified
 - Accessibility considerations documented (WCAG 2.1 AA targets)
 
 **IV. Performance Requirements** ✅
+
 - Response time targets defined (<45s drive generation, <5s audio trigger)
 - Resource limits specified (ephemeral storage, MP3 format)
 - Optimization strategies identified (parallel API calls, lazy loading)
 
 **V. Documentation Excellence** ✅
+
 - Architecture documented in research.md
 - API contracts complete with examples
 - Quickstart guide created for onboarding
@@ -247,6 +255,7 @@ Run the following command to generate actionable tasks:
 ```
 
 This will create `tasks.md` with:
+
 - Dependency-ordered task breakdown
 - Phase grouping (foundation → integration → testing)
 - Parallel execution opportunities marked

@@ -5,6 +5,19 @@
 	let origin = '';
 	let destination = '';
 	let aiProvider = 'gemini'; // Default to Gemini
+	let selectedThemes = [];
+
+	// Available themes for narration
+	const availableThemes = [
+		{ id: 'history', label: 'History', icon: '🏛️', description: 'Historical events and landmarks' },
+		{ id: 'culture', label: 'Culture', icon: '🎭', description: 'Local culture and traditions' },
+		{ id: 'wildlife', label: 'Wildlife', icon: '🦌', description: 'Animals and natural habitats' },
+		{ id: 'food', label: 'Food & Dining', icon: '🍽️', description: 'Local cuisine and restaurants' },
+		{ id: 'nature', label: 'Nature', icon: '🌲', description: 'Landscapes and natural features' },
+		{ id: 'architecture', label: 'Architecture', icon: '🏗️', description: 'Buildings and design' },
+		{ id: 'music', label: 'Music & Arts', icon: '🎵', description: 'Music, arts, and entertainment' },
+		{ id: 'sports', label: 'Sports', icon: '⚽', description: 'Sports teams and venues' }
+	];
 
 	// UI state
 	let isLoading = false;
@@ -28,7 +41,8 @@
 				body: JSON.stringify({
 					origin: origin.trim(),
 					destination: destination.trim(),
-					aiProvider: aiProvider
+					aiProvider: aiProvider,
+					themes: selectedThemes
 				})
 			});
 
@@ -105,7 +119,7 @@
 </script>
 
 <svelte:head>
-	<title>Roadtripping - Turn Your Drive Into an Audio Journey</title>
+	<title>roadtripper - Turn Your Drive Into an Audio Journey</title>
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
@@ -117,7 +131,7 @@
 					<svg class="w-8 h-8 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
 						<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
 					</svg>
-					<span class="text-2xl font-bold text-gray-900">Roadtripping</span>
+					<span class="text-2xl font-bold text-gray-900">roadtripper</span>
 				</div>
 				<div class="hidden md:flex items-center space-x-4 text-sm text-gray-600">
 					<span class="flex items-center space-x-2">
@@ -267,6 +281,35 @@
 								<p class="mt-1 text-xs text-gray-500">Choose which AI generates your trip narration</p>
 							</div>
 
+							<!-- Theme Selection -->
+							<div>
+								<label class="block text-sm font-semibold text-gray-700 mb-3">
+									Narration Themes (Optional)
+								</label>
+								<div class="grid grid-cols-2 gap-2">
+									{#each availableThemes as theme}
+										<label
+											class="flex items-center space-x-2 p-3 border rounded-lg cursor-pointer hover:bg-gray-50 transition-colors"
+											class:bg-blue-50={selectedThemes.includes(theme.id)}
+											class:border-blue-500={selectedThemes.includes(theme.id)}
+										>
+											<input
+												type="checkbox"
+												value={theme.id}
+												bind:group={selectedThemes}
+												disabled={isLoading}
+												class="rounded text-blue-600"
+											/>
+											<span class="text-lg">{theme.icon}</span>
+											<div class="flex-1 text-sm">
+												<div class="font-medium text-gray-900">{theme.label}</div>
+											</div>
+										</label>
+									{/each}
+								</div>
+								<p class="mt-2 text-xs text-gray-500">Select themes to personalize your narration</p>
+							</div>
+
 							<!-- Error Display -->
 							{#if error}
 								<div class="bg-red-50 border-l-4 border-red-500 p-4 rounded-lg" role="alert">
@@ -356,7 +399,7 @@
 					Powered by Google Maps, OpenAI, and ElevenLabs
 				</p>
 				<div class="flex items-center space-x-4 text-sm text-gray-500">
-					<span>© 2025 Roadtripping</span>
+					<span>© 2025 roadtripper</span>
 				</div>
 			</div>
 		</div>
