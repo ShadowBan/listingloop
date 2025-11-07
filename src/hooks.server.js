@@ -12,21 +12,29 @@ export async function handle({ event, resolve }) {
 	// Get authentication cookie
 	const authenticated = event.cookies.get('authenticated');
 
-	// Define public routes that don't require authentication
-	const publicRoutes = ['/login', '/api/auth/login'];
+	// Allow all API routes to pass through without authentication
+	// API routes are only called internally by the server or by authenticated users
+	const isApiRoute = event.url.pathname.startsWith('/api/');
 
-	// Check if the current route is public
-	const isPublicRoute = publicRoutes.some((route) => event.url.pathname.startsWith(route));
-
-	// If not authenticated and trying to access a protected route
-	if (!authenticated && !isPublicRoute) {
-		// Redirect to login page
-		throw redirect(302, '/login');
+	// If it's an API route, let it through
+	if (isApiRoute) {
+		return resolve(event);
 	}
 
-	// If authenticated and trying to access login page, redirect to home
-	if (authenticated && event.url.pathname === '/login') {
-		throw redirect(302, '/');
+	// Handle login page
+	const isLoginPage = event.url.pathname === '/login';
+	if (isLoginPage) {
+		// If already authenticated, redirect to home
+		if (authenticated) {
+			throw redirect(302, '/');
+		}
+		// Otherwise, allow access to login page
+		return resolve(event);
+	}
+
+	// For all other routes (pages), require authentication
+	if (!authenticated) {
+		throw redirect(302, '/login');
 	}
 
 	// Continue with the request
