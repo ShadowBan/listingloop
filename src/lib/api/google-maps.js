@@ -101,11 +101,65 @@ export class GoogleMapsClient {
 	}
 
 	/**
+	 * Forward geocode an address to get coordinates and location information
+	 *
+	 * @param {string} address - Address or place name to geocode
+	 * @returns {Promise<Object>} Geocoding response with results
+	 * @throws {ApiError} If geocoding request fails
+	 */
+	async geocode(address) {
+		const url = buildUrl('https://maps.googleapis.com/maps/api/geocode/json', {
+			address,
+			key: this.apiKey
+		});
+
+		try {
+			const response = await fetchWithRetry(url, {
+				timeout: 10000
+			});
+
+			const data = await response.json();
+
+			// Check for errors
+			if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
+				if (data.status === 'REQUEST_DENIED') {
+					throw new ApiError(
+						'Google Maps API access denied. Check API key configuration.',
+						'API_ACCESS_DENIED',
+						403,
+						{ googleStatus: data.status, message: data.error_message }
+					);
+				}
+
+				throw new ApiError(
+					data.error_message || 'Failed to geocode address',
+					'GEOCODING_ERROR',
+					500,
+					{ googleStatus: data.status }
+				);
+			}
+
+			return data;
+		} catch (error) {
+			if (error instanceof ApiError) {
+				throw error;
+			}
+			throw new ApiError(
+				'Failed to connect to Google Maps Geocoding API',
+				'GEOCODING_REQUEST_FAILED',
+				500,
+				error.message
+			);
+		}
+	}
+
+	/**
 	 * Reverse geocode coordinates to get address information
 	 *
 	 * @param {number} lat - Latitude
 	 * @param {number} lng - Longitude
-	 * @returns {Promise<Object|null>} Geocoding result or null if not found
+	 * @returns {Promise<Object>} Geocoding response with results
+	 * @throws {ApiError} If geocoding request fails
 	 */
 	async reverseGeocode(lat, lng) {
 		const url = buildUrl('https://maps.googleapis.com/maps/api/geocode/json', {
@@ -115,21 +169,32 @@ export class GoogleMapsClient {
 
 		try {
 			const response = await fetchWithRetry(url, {
-				timeout: 10000,
-				retry: false // Don't retry geocoding failures
+				timeout: 10000
 			});
 
 			const data = await response.json();
 
-			if (data.status !== 'OK' || !data.results || data.results.length === 0) {
-				return null; // Graceful degradation - geocoding is optional
+			// Check for errors
+			if (data.status !== 'OK' && data.status !== 'ZERO_RESULTS') {
+				throw new ApiError(
+					data.error_message || 'Failed to reverse geocode coordinates',
+					'REVERSE_GEOCODING_ERROR',
+					500,
+					{ googleStatus: data.status }
+				);
 			}
 
-			return data.results[0];
+			return data;
 		} catch (error) {
-			// Graceful degradation - log warning but don't fail
-			console.warn('Google Maps Geocoding API error:', error.message);
-			return null;
+			if (error instanceof ApiError) {
+				throw error;
+			}
+			throw new ApiError(
+				'Failed to connect to Google Maps Geocoding API',
+				'GEOCODING_REQUEST_FAILED',
+				500,
+				error.message
+			);
 		}
 	}
 
@@ -172,8 +237,14 @@ export class GoogleMapsClient {
 	 * @returns {Promise<string|null>} Locality name or null
 	 */
 	async getLocalityForCoordinates(lat, lng) {
-		const result = await this.reverseGeocode(lat, lng);
-		if (!result) return null;
-		return this.extractLocality(result);
+		try {
+			const data = await this.reverseGeocode(lat, lng);
+			if (!data || !data.results || data.results.length === 0) return null;
+			return this.extractLocality(data.results[0]);
+		} catch (error) {
+			// Graceful degradation - log warning but don't fail
+			console.warn('Failed to get locality for coordinates:', error.message);
+			return null;
+		}
 	}
 }

@@ -22,6 +22,7 @@
 	// UI state
 	let isLoading = false;
 	let error = null;
+	let carJackLoading = false;
 
 	async function handleLogout() {
 		try {
@@ -31,6 +32,35 @@
 			window.location.href = '/login';
 		} catch (err) {
 			console.error('Logout error:', err);
+		}
+	}
+
+	async function handleCarJack() {
+		if (!origin) {
+			error = { message: 'Please enter a starting point first' };
+			return;
+		}
+
+		carJackLoading = true;
+		error = null;
+
+		try {
+			const response = await fetch('/api/carjack', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ origin: origin.trim() })
+			});
+
+			if (!response.ok) {
+				throw new Error('Failed to find random destination');
+			}
+
+			const data = await response.json();
+			destination = data.destination;
+		} catch (err) {
+			error = { message: 'Could not find random destination. Try again!' };
+		} finally {
+			carJackLoading = false;
 		}
 	}
 
@@ -265,23 +295,36 @@
 							<div>
 								<label for="destination" class="block text-sm font-semibold text-gray-700 mb-2">
 									Destination
+									<span class="text-xs text-gray-500 font-normal ml-2">or try Car Jack mode 🎲</span>
 								</label>
-								<div class="relative">
-									<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-										<svg class="w-5 h-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
-											<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
-										</svg>
+								<div class="flex space-x-2">
+									<div class="relative flex-1">
+										<div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+											<svg class="w-5 h-5 text-gray-400" fill="currentColor" viewBox="0 0 20 20">
+												<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+											</svg>
+										</div>
+										<input
+											type="text"
+											id="destination"
+											bind:value={destination}
+											disabled={isLoading || carJackLoading}
+											placeholder="e.g., Portland, OR"
+											class="input-field pl-11"
+											required
+										/>
 									</div>
-									<input
-										type="text"
-										id="destination"
-										bind:value={destination}
-										disabled={isLoading}
-										placeholder="e.g., Portland, OR"
-										class="input-field pl-11"
-										required
-									/>
+									<button
+										type="button"
+										on:click={handleCarJack}
+										disabled={isLoading || carJackLoading || !origin}
+										class="px-4 py-3 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 disabled:from-gray-300 disabled:to-gray-400 text-white font-semibold rounded-xl transition-all disabled:cursor-not-allowed flex items-center space-x-2 shadow-md hover:shadow-lg"
+										title="Car Jack Mode - Random destination within 30 miles"
+									>
+										<span class="text-xl">{carJackLoading ? '🔄' : '🎲'}</span>
+									</button>
 								</div>
+								<p class="text-xs text-gray-500 mt-1">Click 🎲 to pick a random destination within 30 miles</p>
 							</div>
 
 							<!-- AI Provider Selection -->
