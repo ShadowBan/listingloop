@@ -31,7 +31,7 @@ const enrichmentService = createEnrichmentService(GOOGLE_MAPS_API_KEY);
  * Generate a complete Drive Pack with route and pre-generated audio
  * @type {import('./$types').RequestHandler}
  */
-export async function POST({ request, fetch }) {
+export async function POST({ request }) {
 	try {
 		const body = await request.json();
 		const { origin, destination, aiProvider, themes } = body;
@@ -273,6 +273,12 @@ async function findThemePOIs(themes, distanceTable, totalDistance) {
 				// Skip low-rated places (unless no rating)
 				if (place.rating && place.rating < 3.5) continue;
 
+				// Skip places without valid geometry
+				if (!place.geometry?.location?.lat || !place.geometry?.location?.lng) {
+					console.warn(`Skipping place ${place.name} - missing location data`);
+					continue;
+				}
+
 				// Calculate offset along route for this place
 				const placeOffset = findNearestOffsetToPoint(
 					distanceTable,
@@ -455,35 +461,6 @@ async function selectCalloutLocations(leg, distanceTable, themePOIs = []) {
 }
 
 /**
- * Find the locality/city name near a specific offset by examining nearby steps
- */
-function findLocalityNearOffset(steps, targetOffset) {
-	let cumulativeDistance = 0;
-
-	for (const step of steps) {
-		const stepStart = cumulativeDistance;
-		const stepEnd = cumulativeDistance + step.distance.value;
-
-		// Check if target offset is within this step
-		if (targetOffset >= stepStart && targetOffset <= stepEnd) {
-			// Try to extract a locality from the instruction
-			const locality = extractLocationFromInstruction(step.html_instructions);
-			if (locality) return locality;
-
-			// If no locality in instruction, extract from start_address
-			if (step.start_address) {
-				const loc = extractLocality(step.start_address);
-				if (loc) return loc;
-			}
-		}
-
-		cumulativeDistance = stepEnd;
-	}
-
-	return null;
-}
-
-/**
  * Extract locality/city name from a formatted address
  * Example: "123 Main St, Bothell, WA 98011, USA" → "Bothell"
  * Example: "Bothell, WA 98011, USA" → "Bothell"
@@ -512,30 +489,6 @@ function extractLocality(address) {
 
 		// This should be the city/locality
 		return part;
-	}
-
-	return null;
-}
-
-/**
- * Extract location names from step instructions
- * Looks for patterns like "toward Kenmore" or "onto Lake City Way"
- */
-function extractLocationFromInstruction(htmlInstruction) {
-	// Remove HTML tags
-	const text = htmlInstruction.replace(/<[^>]*>/g, '');
-
-	// Look for "toward X" or "to X" patterns
-	const towardMatch = text.match(/toward\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)/);
-	if (towardMatch) return towardMatch[1];
-
-	// Look for "onto Street Name" patterns
-	const ontoMatch = text.match(/onto\s+([A-Z][a-z]+(?:\s+[A-Z][a-z]+(?:\s+(?:Way|Street|Road|Avenue|Boulevard|Drive|Lane))?)?)/);
-	if (ontoMatch && !ontoMatch[1].match(/^(left|right|straight)$/i)) {
-		// Only return if it's a proper street name, not a direction
-		const name = ontoMatch[1];
-		// Filter out very short names (likely not interesting)
-		if (name.length > 5) return name;
 	}
 
 	return null;

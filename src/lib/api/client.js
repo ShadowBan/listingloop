@@ -82,8 +82,13 @@ export async function fetchWithRetry(url, options = {}) {
 				let errorData;
 				try {
 					errorData = await response.json();
-				} catch {
-					errorData = { message: await response.text() };
+				} catch (parseError) {
+					// Don't try to read the body again if json() already consumed it
+					// Just use a generic error message
+					errorData = {
+						message: `Request failed with status ${response.status}`,
+						parseError: parseError.message
+					};
 				}
 
 				throw new ApiError(
