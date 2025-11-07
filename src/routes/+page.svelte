@@ -23,6 +23,17 @@
 	let isLoading = false;
 	let error = null;
 
+	async function handleLogout() {
+		try {
+			await fetch('/api/auth/logout', {
+				method: 'POST'
+			});
+			window.location.href = '/login';
+		} catch (err) {
+			console.error('Logout error:', err);
+		}
+	}
+
 	async function handleSubmit(event) {
 		event.preventDefault();
 
@@ -133,19 +144,28 @@
 					</svg>
 					<span class="text-2xl font-bold text-gray-900">roadtripper</span>
 				</div>
-				<div class="hidden md:flex items-center space-x-4 text-sm text-gray-600">
-					<span class="flex items-center space-x-2">
-						<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
-							<path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
-						</svg>
-						<span>Audio Narration</span>
-					</span>
-					<span class="flex items-center space-x-2">
-						<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
-							<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
-						</svg>
-						<span>Live Tracking</span>
-					</span>
+				<div class="flex items-center space-x-4">
+					<div class="hidden md:flex items-center space-x-4 text-sm text-gray-600">
+						<span class="flex items-center space-x-2">
+							<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+								<path d="M18 3a1 1 0 00-1.196-.98l-10 2A1 1 0 006 5v9.114A4.369 4.369 0 005 14c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V7.82l8-1.6v5.894A4.37 4.37 0 0015 12c-1.657 0-3 .895-3 2s1.343 2 3 2 3-.895 3-2V3z"/>
+							</svg>
+							<span>Audio Narration</span>
+						</span>
+						<span class="flex items-center space-x-2">
+							<svg class="w-5 h-5 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+								<path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"/>
+							</svg>
+							<span>Live Tracking</span>
+						</span>
+					</div>
+					<button
+						on:click={handleLogout}
+						class="text-sm text-gray-600 hover:text-gray-900 px-3 py-2 rounded-md hover:bg-gray-100 transition-colors"
+						title="Logout"
+					>
+						Logout
+					</button>
 				</div>
 			</div>
 		</div>
