@@ -283,9 +283,9 @@
 
 							<!-- Theme Selection -->
 							<div>
-								<label class="block text-sm font-semibold text-gray-700 mb-3">
+								<div class="block text-sm font-semibold text-gray-700 mb-3">
 									Narration Themes (Optional)
-								</label>
+								</div>
 								<div class="grid grid-cols-2 gap-2">
 									{#each availableThemes as theme}
 										<label

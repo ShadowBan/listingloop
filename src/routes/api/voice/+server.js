@@ -14,9 +14,18 @@ import { createErrorResponse } from '$lib/api/index.js';
 const audioCache = new Map();
 
 // Initialize Google Cloud TTS client with explicit credentials
-const ttsClient = new TextToSpeechClient({
-	keyFilename: GOOGLE_APPLICATION_CREDENTIALS
-});
+// Supports both file path (local dev) and JSON string (Vercel)
+let ttsClientConfig;
+try {
+	// Try to parse as JSON (for Vercel deployment)
+	const credentials = JSON.parse(GOOGLE_APPLICATION_CREDENTIALS);
+	ttsClientConfig = { credentials };
+} catch {
+	// Fall back to file path (for local development)
+	ttsClientConfig = { keyFilename: GOOGLE_APPLICATION_CREDENTIALS };
+}
+
+const ttsClient = new TextToSpeechClient(ttsClientConfig);
 
 /**
  * Generate audio from text using Google Cloud TTS
