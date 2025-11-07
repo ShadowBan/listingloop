@@ -100,11 +100,13 @@ export async function POST({ request }) {
 		// Get audio data as buffer
 		const audioBuffer = Buffer.from(response.audioContent);
 
-		// Cache the audio
+		// Cache the audio (for backwards compatibility, though not used in serverless)
 		audioCache.set(id, audioBuffer);
 
-		// Return audioUrl for streaming
-		const audioUrl = `/api/voice?id=${id}`;
+		// Return audio as base64 data URL for direct playback
+		// This works in serverless environments where in-memory cache doesn't persist
+		const base64Audio = audioBuffer.toString('base64');
+		const audioUrl = `data:audio/mpeg;base64,${base64Audio}`;
 
 		return json({ audioUrl });
 	} catch (error) {
