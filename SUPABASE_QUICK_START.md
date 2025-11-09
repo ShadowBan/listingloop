@@ -68,7 +68,7 @@ npm run db:reset  # Apply new migrations locally
 ## 📂 File Structure
 
 ```
-roadtripper/
+listingloop/
 ├── supabase/
 │   ├── config.toml              # Supabase configuration
 │   └── migrations/

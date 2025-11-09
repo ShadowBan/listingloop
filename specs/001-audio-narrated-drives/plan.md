@@ -110,7 +110,7 @@ specs/[###-feature]/
 ### Source Code (repository root)
 
 ```text
-roadtripper/
+listingloop/
 ├── src/
 │   ├── routes/
 │   │   ├── +page.svelte                    # Home page: origin/destination input

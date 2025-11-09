@@ -205,7 +205,7 @@ Use the test scenarios from `spec.md`:
 ## Project Structure
 
 ```
-roadtripper/
+listingloop/
 ├── src/
 │   ├── routes/
 │   │   ├── +page.svelte              # Home: Enter origin/destination

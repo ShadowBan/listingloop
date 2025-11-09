@@ -1,4 +1,4 @@
-# roadtripper Development Guidelines
+# ListingLoop Development Guidelines
 
 Auto-generated from all feature plans. Last updated: 2025-11-01
 

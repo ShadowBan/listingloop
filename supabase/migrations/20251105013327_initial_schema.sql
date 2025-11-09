@@ -1,4 +1,4 @@
--- roadtripper App Initial Schema
+-- ListingLoop App Initial Schema
 -- This migration creates all core tables for the application
 
 -- Enable PostGIS for geographic data (lat/lng points)
